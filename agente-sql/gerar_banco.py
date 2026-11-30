@@ -76,6 +76,10 @@ FROM (
         CASE WHEN oc.id IS NOT NULL THEN 1 ELSE 0 END AS manual,
         CASE WHEN COALESCE(oc.id, t.pluggyCategoryId, '') = '05100000'
                OR substr(COALESCE(oc.id, t.pluggyCategoryId, ''), 1, 2) IN ('03', '04')
+               -- pagamento da fatura que a Pluggy não categorizou: crédito no cartão com cara de pagamento
+               OR (oc.id IS NULL AND a.type = 'CREDIT' AND t.amountCents > 0
+                   AND (upper(t.description) LIKE 'PAGAMENTO%' OR upper(t.description) LIKE 'PAGTO%'
+                        OR upper(t.description) LIKE 'PGTO%'))
              THEN 1 ELSE 0 END AS transferencia,
         CASE WHEN a.type = 'CREDIT' THEN 'cartao' ELSE 'conta' END AS tipo_conta,
         a.name AS conta,
