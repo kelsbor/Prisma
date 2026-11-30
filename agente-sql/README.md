@@ -5,9 +5,15 @@ O servidor MCP precisa do pacote `mcp` (veja `requirements.txt`).
 
 ## Configurar
 
-1. Copie `config.example.json` para `config.json`.
-2. Preencha as 3 credenciais da Pluggy (Client ID, Client Secret e o itemId de cada banco)
-   e a chave do Gemini.
+O agente-sql lê o `.env` único do projeto (`projeto_agentes/.env`, ou o arquivo apontado por
+`PRISMA_ENV_FILE`), o mesmo dos outros agentes. Veja `projeto_agentes/.env.example`.
+
+1. Preencha as credenciais da Pluggy (`PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e `PLUGGY_ITEM_IDS`,
+   com o itemId de cada banco separado por vírgula) e a chave do Gemini (`GOOGLE_API_KEY`).
+2. O banco é o de `PRISMA_APP_DB` (padrão `~/.prisma/app/prisma.db`).
+
+Um `config.json` nesta pasta ainda tem prioridade sobre o `.env`, se existir (chaves `pluggy_client_id`,
+`pluggy_client_secret`, `pluggy_item_ids`, `gemini_api_key`, `gemini_model` e `banco`).
 
 ## Gerar o banco
 
@@ -15,9 +21,8 @@ O servidor MCP precisa do pacote `mcp` (veja `requirements.txt`).
 python gerar_banco.py
 ```
 
-Cria o `financas.db` com as mesmas tabelas do app. Se preferir usar o banco do celular,
-coloque o `prisma.db` nesta pasta (junto com o `prisma.db-wal`, se existir) e troque
-`"banco"` no `config.json`.
+Cria o banco de `PRISMA_APP_DB` com as mesmas tabelas do app. Se preferir usar o banco do celular,
+aponte `PRISMA_APP_DB` para o `prisma.db` copiado (junto com o `prisma.db-wal`, se existir).
 
 ## Rodar o agente
 
@@ -82,13 +87,14 @@ Exemplo de configuração num cliente MCP (ajuste os caminhos):
 
 ### Preparar o benchmark
 
-Execute os comandos a partir de `agente-sql/`. O Python precisa ser 3.11 ou superior, e `config.json`
-deve conter a chave Gemini, o modelo e o nome do banco em `banco`. Não compartilhe esse arquivo.
+Execute os comandos a partir de `agente-sql/`. O Python precisa ser 3.11 ou superior, e o `.env`
+deve conter a chave Gemini (`GOOGLE_API_KEY`), o modelo (`GEMINI_MODEL`) e o banco (`PRISMA_APP_DB`).
+Não compartilhe esse arquivo.
 
 O benchmark usa `benchmark/casos.jsonl`: 44 perguntas, cada uma com um **SQL de referência** e o tipo
 de fato de cada coluna (`brl`, `contagem`, `data`, `mes` ou `texto`). O gabarito não é escrito à mão: é
-gerado rodando o SQL de referência no banco configurado. Para resultados comparáveis, aponte `banco`
-(ou `PRISMA_APP_DB`) para o snapshot de 25/11/2026, incluindo `-wal` e `-shm` se existirem. Um banco
+gerado rodando o SQL de referência no banco configurado. Para resultados comparáveis, aponte `PRISMA_APP_DB`
+(ou `banco` no `config.json`) para o snapshot de 25/11/2026, incluindo `-wal` e `-shm` se existirem. Um banco
 Pluggy recém-gerado tem outros dados e outro gabarito.
 
 **Regras do conjunto**
