@@ -1,0 +1,23 @@
+# Agentes (MCP) e serviços HTTP locais
+mcp==2.3.0
+uvicorn[standard]==0.32.1
+
+# Especialista: RAG (Chroma) e Gemini
+langchain-core>=1.0
+langchain-text-splitters>=1.0
+langchain-chroma>=1.0
+chromadb>=1.0
+pysqlite3-binary; sys_platform == "linux" and platform_machine == "x86_64"   # SQLite novo para o Chroma (Ubuntu 20.04)
+langchain-google-genai>=4.0
+fastembed>=0.5            # embeddings locais (PRISMA_EMBEDDINGS=local), sem chave do Gemini
+
+# Orquestrador: grafo com histórico (usa o langchain-google-genai acima)
+langgraph>=1.0
+
+# Consultas: reaproveita o assistente do PrismaAPP (PrismaAPP/agent/src)
+sqlglot>=25.0
+pyyaml>=6.0
+python-dotenv>=1.0
+
+# Testes
+pytest>=8.0

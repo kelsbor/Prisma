@@ -1,0 +1,17 @@
+# Ambiente Python e execução local
+.venv/
+.run/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Segredos e dados locais (nunca versionar)
+.env
+*.swp
+chaves.json
+*.db
+*.db-wal
+*.db-shm
+
+# Sistema
+.DS_Store

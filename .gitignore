@@ -1,18 +1,11 @@
-# Ambiente Python e execução local
+# Raiz do repositório Prisma (projeto_agentes + PrismaAPP + agente-sql)
+# Dados e segredos locais: nunca versionar
+*.db
+*.db-wal
+*.db-shm
+.env
+config.json
 .venv/
-.run/
 __pycache__/
 *.pyc
-.pytest_cache/
-
-# Segredos e dados locais (nunca versionar)
-.env
-*.swp
-chaves.json
-*.db
-mlruns/
-
-# Sistema e ferramentas
-.DS_Store
-report.md
-.crewai/
+.run/
