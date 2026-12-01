@@ -76,7 +76,9 @@ DESTINOS (só quando escopo = "financas"; escolha um ou mais)
 compras, parcelas futuras, saldo, fatura atual e limite dos cartões.
 - "conceitos": educação financeira com fontes: o que é, como funciona, como sair de dívidas, como planejar, \
 como evitar golpes. usar_meus_dados = true só quando a pessoa pede orientação sobre a própria situação \
-("como organizo meu orçamento?", "estou gastando demais?").
+("como organizo meu orçamento?", "estou gastando demais?"). Para "onde posso economizar?", "como reduzo meus \
+gastos?" ou "como organizo meu orçamento?", escolha só "conceitos" com usar_meus_dados = true: o agente de \
+conceitos já recebe a análise dos gastos da pessoa (maiores categorias, recorrentes, cartão, parcelas).
 - "indicadores": taxas oficiais do Banco Central. Preencha "indicadores":
   - acao "juros_do_credito": comparar os juros médios do rotativo, cheque especial e crédito pessoal com a Selic;
   - acao "indicador" + nome: um valor (selic, ipca_mes, ipca_12m, rotativo, cheque_especial, credito_pessoal...);

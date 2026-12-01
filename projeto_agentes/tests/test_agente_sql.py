@@ -2,7 +2,6 @@
 compatibilidade do banco gerado com o Agente de Consultas e o Especialista. Sem internet."""
 
 import importlib
-import json
 import sqlite3
 import sys
 import types

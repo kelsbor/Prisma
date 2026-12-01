@@ -2,7 +2,7 @@
 
 **Organização financeira com agentes de IA, a partir dos seus dados do Open Finance.**
 
-O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance) e oferece agentes que respondem perguntas sobre os gastos, explicam conceitos de educação financeira com fontes e trazem as taxas oficiais do Banco Central. Os números vêm sempre de SQL e de Python; a IA só escreve o texto. As decisões continuam com a pessoa.
+O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance) e oferece um **orquestrador** que conversa com a pessoa e coordena agentes que respondem perguntas sobre os gastos, explicam conceitos de educação financeira com fontes e trazem as taxas oficiais do Banco Central. Os números vêm sempre de SQL e de Python; a IA só escreve o texto. As decisões continuam com a pessoa.
 
 > Projeto do **Challenge 2: Bem-estar**. Pergunta norteadora: *a IA vai substituir o humano ou ampliar o seu potencial?* O Prisma aposta na segunda opção: os agentes cuidam da parte mecânica, e a pessoa decide.
 
@@ -19,7 +19,7 @@ O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance)
 |---|---|---|---|
 | [`PrismaAPP/`](PrismaAPP) | **App Android** de finanças pessoais (Início, Transações, Resumos, Assistente e Ajustes) e o **servidor do assistente** text-to-SQL do app | Kotlin, Jetpack Compose, Room, Hilt · Python, FastAPI, Gemini | [README do app](PrismaAPP/README.md) |
 | [`agente-sql/`](agente-sql) | **Download dos dados da Pluggy** para um banco local e um **agente SQL simples**, com métricas e benchmark | Python (biblioteca padrão), MCP | [README do agente-sql](agente-sql/README.md) |
-| [`projeto_agentes/`](projeto_agentes) | **Agentes MCP locais**: Especialista (RAG com 37 materiais de educação financeira), Indicadores (Banco Central) e Consultas (SQL validado), com o `prisma.sh` que sobe tudo | Python, MCP, Chroma, Gemini | [README dos agentes](projeto_agentes/README.md) |
+| [`projeto_agentes/`](projeto_agentes) | **Orquestrador** (LangGraph) e **agentes MCP locais**: Especialista (RAG com 37 materiais de educação financeira), Indicadores (Banco Central) e Consultas (SQL validado), com o `prisma.sh`/`prisma.ps1` que sobe tudo | Python, MCP, Chroma, Gemini | [README dos agentes](projeto_agentes/README.md) |
 
 ## Arquitetura
 
@@ -27,6 +27,7 @@ O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance)
 
 **Como as partes se conectam:**
 
+- **Um orquestrador na frente.** A pessoa conversa com o orquestrador (LangGraph). Ele bloqueia manipulação e o que não for finanças, escolhe os agentes (dados → agente-sql, conceitos → Especialista, indicadores → Banco Central), chama-os em paralelo por MCP e só responde depois que o **guardião** confere todo R$ e % nas evidências de cada agente. Guarda o histórico da conversa ("e no mês anterior?").
 - **Uma fonte de dados: a Pluggy.** No celular, o app sincroniza contas e transações para o banco do aparelho (Room). No computador, o `agente-sql` baixa os mesmos dados para `~/.prisma/app/prisma.db`. Os dois bancos têm as mesmas tabelas e a mesma view **`vw_registers`**, uma linha por transação, com categoria em português e os campos prontos `valor_gasto` e `valor_entrada`. Pagamento de fatura e transferências entre contas próprias não contam como gasto.
 - **Os agentes leem, nunca gravam.** O banco é aberto somente para leitura por todos os agentes.
 - **Os agentes conversam por MCP.** O Especialista pede as taxas do Banco Central ao Agente de Indicadores a cada pergunta. Os agentes também podem ser usados como ferramentas no chat do VS Code em modo agente.
@@ -39,7 +40,8 @@ O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance)
 
 | Agente | Onde | Porta | O que responde |
 |---|---|---|---|
-| **Especialista** | `projeto_agentes/especialista` | 8002 | dúvidas de educação financeira, com fonte e página, e o resumo do mês da pessoa quando ela pede (`--com-dados`) |
+| **Orquestrador** | `projeto_agentes/orquestrador` | 8008 ou CLI | qualquer pergunta de finanças: decide os agentes, junta as respostas e confere os números |
+| **Especialista** | `projeto_agentes/especialista` | 8002 | dúvidas de educação financeira, com fonte e página; com os dados da pessoa (`--com-dados`), aponta onde ela pode economizar (maiores gastos dos últimos 90 dias, gastos recorrentes, uso do limite do cartão, parcelas futuras) |
 | **Indicadores** | `projeto_agentes/indicadores` | 8004 | juros médios do rotativo, do cheque especial e do crédito pessoal, Selic e inflação, direto da API do Banco Central; simula quanto uma dívida cresce |
 | **Consultas** | `projeto_agentes/consultas` | 8006 | totais e listas exatas sobre os gastos, com o SQL validado e o guardião que confere todo valor em R$ |
 | **agente-sql** | `agente-sql` | stdio | perguntas com SQL simples, incluindo saldo, fatura e limite dos cartões |
@@ -57,6 +59,7 @@ nano .env                    # PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLUGGY_IT
 ./prisma.sh indexar          # monta o índice da base de conhecimento
 ./prisma.sh reiniciar
 
+./prisma.sh orquestrador chat     # conversa com todos os agentes (ex.: "onde posso economizar?")
 ./prisma.sh especialista perguntar "Como saio do rotativo?" --com-dados
 ./prisma.sh consultas perguntar "Quanto gastei com mercado em outubro?"
 ./prisma.sh sql "Qual meu saldo e quanto tenho de limite?"
@@ -103,6 +106,7 @@ Prisma/
 │   └── agent/            # servidor do assistente text-to-SQL (FastAPI)
 ├── agente-sql/           # gerar_banco.py (Pluggy), agente SQL, servidor MCP, métricas e benchmark
 └── projeto_agentes/
+    ├── orquestrador/     # LangGraph: barreiras, roteamento, guardião e histórico
     ├── especialista/     # RAG, resumo do mês, avaliação da busca
     ├── indicadores/      # API do Banco Central
     ├── consultas/        # SQL validado com o código do assistente do app
@@ -117,7 +121,7 @@ Prisma/
 
 - Notificações dos agentes para o app (mudanças de gasto, variação dos juros).
 - Persistir o histórico do orquestrador (hoje fica na memória do processo).
-- Medir a busca do Especialista com os modos `local` e `gemini` e revisar a base de conhecimento.
+- Medir a busca do Especialista com os modos `local` e `gemini` e limpar a base de conhecimento (páginas com ruído de OCR).
 
 ## Branches
 

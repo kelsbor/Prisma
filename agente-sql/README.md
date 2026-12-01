@@ -21,7 +21,8 @@ Um `config.json` nesta pasta ainda tem prioridade sobre o `.env`, se existir (ch
 python gerar_banco.py
 ```
 
-Cria o banco de `PRISMA_APP_DB` com as mesmas tabelas do app. Se preferir usar o banco do celular,
+Cria o banco de `PRISMA_APP_DB` com as mesmas tabelas do app. Rodar de novo baixa tudo outra vez, mas só traz o que a Pluggy já sincronizou com o banco:
+conexões do Meu Pluggy são atualizadas no meu.pluggy.ai (ou pela sincronização automática). Se preferir usar o banco do celular,
 aponte `PRISMA_APP_DB` para o `prisma.db` copiado (junto com o `prisma.db-wal`, se existir).
 
 ## Rodar o agente

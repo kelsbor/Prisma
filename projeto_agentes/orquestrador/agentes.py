@@ -113,9 +113,11 @@ def _de_especialista(r: dict) -> Resultado:
         texto += "\n" + _trechos_em_texto(r["trechos"])
     alternativa = MSG_SEM_CONFIRMACAO + (" Estes são os trechos mais próximos da sua pergunta:\n"
                                          + _trechos_em_texto(trechos) if trechos else "")
+    if ev.get("dados_formatados"):                       # com os dados da pessoa, mostra primeiro os números dela
+        alternativa = MSG_SEM_CONFIRMACAO + " Estes são os seus números:\n" + ev["dados_formatados"]
     # Evidências = o que entrou no prompt do Especialista (trechos, resumo do mês, taxas do Banco Central).
     evidencias = [[t["texto"] for t in trechos], [t["texto"] for t in r.get("trechos") or []],
-                  ev.get("dados_do_usuario"), ev.get("indicadores")]
+                  ev.get("dados_do_usuario"), ev.get("dados_formatados"), ev.get("indicadores")]
     return Resultado("conceitos", gerado or bool(r.get("trechos")), texto, fontes=r.get("fontes", []),
                      evidencias=[e for e in evidencias if e], alternativa=alternativa,
                      detalhes={"gerado_por": r.get("gerado_por")})

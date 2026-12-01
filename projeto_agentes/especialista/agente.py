@@ -7,6 +7,7 @@ import os
 import time
 
 from especialista import log_prompts, rag
+from especialista.formato import formatar
 
 MODELO_LLM = os.getenv("PRISMA_MODELO_LLM") or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 NOTA_MINIMA = float(os.getenv("PRISMA_NOTA_MINIMA") or "0.5")
@@ -22,6 +23,10 @@ Regras:
 - Materiais antigos podem estar desatualizados: se um trecho falar de regra ou lei com data, avise que vale conferir se ainda está em vigor.
 - Não recomende produtos financeiros específicos (ações, fundos, bancos). Não julgue gastos.
 - Se os gastos do mês passam das entradas, comece acolhendo, sem tom de alarme, e priorize um passo pequeno e possível.
+- Os dados da pessoa vêm do Open Finance: não peça para ela anotar ou registrar gastos.
+- Se a pergunta for sobre onde economizar ou como reduzir gastos, comece pelos DADOS DO USUÁRIO: aponte 2 ou 3 pontos concretos (as maiores categorias e estabelecimentos dos últimos 90 dias, gastos recorrentes, o uso do limite do cartão e as parcelas futuras), com os valores exatos que estão nos dados, e só depois traga as dicas dos trechos.
+- Se houver "Observação" nos dados, diga a que período os números se referem.
+- Escreva os valores exatamente como aparecem em DADOS DO USUÁRIO e nos INDICADORES (ex.: R$ 2.227,60; 16,4%), sem trocar vírgula por ponto nem somar valores.
 - Responda em português do Brasil, curto, com valores como R$ 1.234,56.
 
 ## DADOS DO USUÁRIO
@@ -50,7 +55,8 @@ def perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[s
 
     texto_trechos = "\n\n".join(f"[{t['fonte']}, p. {t['pagina']}] {t['texto']}" for t in trechos) or "(nenhum trecho relevante)"
     fontes = sorted({f"{t['fonte']}, p. {t['pagina']}" for t in trechos})
-    prompt = PROMPT.format(dados=resumo_mes or "(não informados)", trechos=texto_trechos, pergunta=pergunta,
+    dados_texto = formatar(resumo_mes)                  # valores já no formato brasileiro, para o Gemini copiar
+    prompt = PROMPT.format(dados=dados_texto, trechos=texto_trechos, pergunta=pergunta,
                            indicadores="\n".join(indicadores or []) or "(indisponíveis)")
     try:
         if not os.getenv("GOOGLE_API_KEY"):
@@ -67,7 +73,8 @@ def perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[s
     # O que entrou no prompt: o orquestrador usa para conferir os números da resposta (guardião).
     saida["evidencias"] = {"trechos": [{"fonte": t["fonte"], "pagina": t["pagina"], "texto": t["texto"]}
                                        for t in trechos],
-                           "dados_do_usuario": resumo_mes, "indicadores": indicadores or []}
+                           "dados_do_usuario": resumo_mes, "dados_formatados": dados_texto if resumo_mes else "",
+                           "indicadores": indicadores or []}
 
     log_prompts.registrar({
         "pergunta": pergunta,

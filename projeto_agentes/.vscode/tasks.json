@@ -196,6 +196,62 @@
       }
     },
     {
+      "label": "Orquestrador: conversar (chat)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "chat"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "chat"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Orquestrador: perguntar com detalhes (--json)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "perguntar",
+        "${input:pergunta}",
+        "--json"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "perguntar",
+          "${input:pergunta}",
+          "--json"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
       "label": "Especialista: perguntar com os meus dados",
       "type": "shell",
       "command": "./prisma.sh",
