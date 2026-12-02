@@ -1,0 +1,8 @@
+participante,perfil,data,tarefa,sucesso (sim/parcial/nao),tempo_s,reformulacoes,confianca_1a5,erro_da_ia (nenhum/numero/fonte/tom/recusa_indevida/outro),observacao
+P1,"ex.: 25 anos, superior, usa app de banco",,T1,,,,,,
+P1,,,T2,,,,,,
+P1,,,T3,,,,,,
+P1,,,T4,,,,,,
+P1,,,T5,,,,,,
+P1,,,T6,,,,,,
+P1,,,T7,,,,,,

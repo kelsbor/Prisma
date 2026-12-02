@@ -20,6 +20,7 @@ O projeto parte de uma pergunta: a inteligência artificial vai **substituir** o
 - [Configuração (.env)](#configuração-env)
 - [Segurança e LGPD](#segurança-e-lgpd)
 - [Guardrails](#guardrails)
+- [MLOps: avaliações, telemetria e CI](#mlops-avaliações-telemetria-e-ci)
 - [Testes](#testes)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Problemas comuns](#problemas-comuns)
@@ -95,7 +96,7 @@ Responde dúvidas de educação financeira com RAG (busca numa base de conhecime
 
 1. A pergunta vira vetor, e o Chroma traz os 4 trechos mais parecidos, cada um com uma nota de 0 a 1. Só passam os que têm nota acima de `PRISMA_NOTA_MINIMA`.
 2. O Especialista pede ao **Agente de Indicadores, por MCP**, os juros médios e a Selic.
-3. Com `--com-dados`, entra também a **análise dos dados da pessoa**, calculada com SQL no banco da Pluggy: o resumo do mês (entradas, gastos, saldo e maiores categorias; no começo do mês, usa o último mês com dados e avisa), onde ela mais gasta nos últimos 90 dias (categorias e estabelecimentos, com média por mês), os gastos que se repetem todo mês, as parcelas futuras e o saldo, a fatura e o uso do limite de cada cartão. É com isso que ele responde perguntas como "onde posso economizar?".
+3. Com `--com-dados`, entra também a **análise dos dados da pessoa**, calculada com SQL no banco da Pluggy: o resumo do mês (entradas, gastos, saldo e maiores categorias; no começo do mês, usa o último mês com dados e avisa), onde ela mais gasta nos últimos 90 dias (categorias e estabelecimentos, com média por mês), os gastos que se repetem todo mês (com a média real por mês), os juros e tarifas pagos (cheque especial, IOF), as parcelas futuras e o saldo, a fatura e o uso do limite de cada cartão. É com isso que ele responde perguntas como "onde posso economizar?".
 4. Com `GOOGLE_API_KEY`, o Gemini escreve a resposta seguindo regras fixas (veja [Prompt enviado ao Gemini](#prompt-enviado-ao-gemini)). Sem a chave, a resposta são os trechos mais próximos, com as fontes.
 
 | Ferramenta MCP | Parâmetros | O que faz |
@@ -529,6 +530,9 @@ Todos rodam em `projeto_agentes/`. `./prisma.sh <agente> ...` usa o Python do `.
 | `./prisma.sh orquestrador chat` | conversa com todos os agentes, com histórico (só finanças) |
 | `./prisma.sh orquestrador perguntar "<pergunta>" [--json]` | uma pergunta; com `--json`, mostra a rota, os destinos e o guardião de cada agente |
 | `./prisma.sh orquestrador servidor --http [--port 8008]` | sobe o orquestrador como serviço MCP (ferramenta `conversar`) |
+| `./prisma.sh orquestrador avaliar [--json]` | mede o roteamento do orquestrador com 24 casos (usa o Gemini) |
+| `./prisma.sh orquestrador custos [--dias N] [--json]` | latência, tokens e custo do Gemini registrados pela telemetria |
+| `./prisma.sh demo` | cria os dados fictícios da "Ana" para demonstração e testes com usuários, e mostra o gabarito |
 | `./prisma.sh app [parar]` | assistente do PrismaAPP na porta 8010, com o mesmo `.env` |
 | `./prisma.sh testes` | roda os testes |
 | `./prisma.sh ajuda` | mostra a ajuda |
@@ -569,6 +573,8 @@ Um único `.env`, em `projeto_agentes/`, serve ao projeto inteiro: os agentes, o
 | `LIMITE_POR_MINUTO`, `LIMITE_PERGUNTAS_POR_DIA` | limites do assistente do app | `20`, `100` |
 | `PRISMA_NOTA_MINIMA` | nota mínima para um trecho ir ao Gemini | `0.5` |
 | `PRISMA_LOG_PROMPTS` | `0` desliga o registro dos prompts | `1` |
+| `PRISMA_TELEMETRIA` | `0` desliga a telemetria (latência e tokens, sem conteúdo) | `1` |
+| `PRISMA_PRECO_ENTRADA_1M`, `PRISMA_PRECO_SAIDA_1M` | preço do modelo do Gemini em US$ por 1 milhão de tokens, para o custo no `orquestrador custos` | vazios (mostra só tokens) |
 | `PRISMA_DIR` | pasta de dados (token, banco, índice, logs) | `~/.prisma` |
 | `PORTA_ESPECIALISTA`, `PORTA_INDICADORES`, `PORTA_CONSULTAS`, `PORTA_APP` | portas | `8002`, `8004`, `8006`, `8010` |
 | `PRISMA_APP_DIR`, `PRISMA_SQL_DIR`, `PRISMA_APP_AGENT_SRC` | pastas do PrismaAPP, do agente-sql e do código do assistente | `../PrismaAPP`, `../agente-sql`, `../PrismaAPP/agent/src` |
@@ -588,7 +594,7 @@ Em `~/.prisma`: `chaves.json` (token dos serviços), `app/prisma.db` (dados da P
 - **Segredos.** As credenciais da Pluggy e a chave do Gemini ficam só no `.env`; o `.gitignore` da raiz ignora `.env`, `config.json` e bancos `*.db`.
 - **O que sai da máquina:**
   - a **Pluggy** recebe as credenciais e devolve os seus dados (é a fonte);
-  - o **Gemini** recebe, no Especialista, a pergunta, os trechos da base e, com `--com-dados`, o resumo do mês; no Consultas e no agente-sql, a pergunta, a descrição das tabelas e até 50 ou 200 linhas do resultado do SQL;
+  - o **Gemini** recebe, no orquestrador, a pergunta e as últimas 6 mensagens; no Especialista, a pergunta, os trechos da base e, com `--com-dados`, a análise dos gastos; no Consultas e no agente-sql, a pergunta, a descrição das tabelas e até 50 ou 200 linhas do resultado do SQL. Na camada **gratuita** do Gemini, o Google pode usar o conteúdo para melhorar os produtos: use dados reais só com uma chave do plano pago (detalhes em [`../docs/etica-lgpd-e-vies.md`](../docs/etica-lgpd-e-vies.md));
   - o **Banco Central** recebe só os códigos das séries.
 
 ## Guardrails
@@ -604,7 +610,7 @@ Em `~/.prisma`: `chaves.json` (token dos serviços), `app/prisma.db` (dados da P
 | Consultas: filtro de manipulação, SQL validado (um `SELECT`, só a view), 200 linhas e 3 s | `consultas/motor.py` + `PrismaAPP/agent` |
 | Consultas: todo valor em R$ da resposta precisa existir no resultado | `consultas/motor.py` |
 | agente-sql: SQL conferido pelo SQLite (só as fontes permitidas), 5 s, 200 linhas e 1 correção | `../agente-sql/guardas.py` |
-| Orquestrador: filtro de manipulação e bloqueio do que não for finanças | `orquestrador/guardas.py` + classificador |
+| Orquestrador: filtro de manipulação e bloqueio do que não for finanças; a mensagem de fora do escopo indica o CVV (188) | `orquestrador/guardas.py` + classificador |
 | Orquestrador (guardião único): todo R$ e % de cada resposta precisa estar nas evidências do agente | `orquestrador/guardas.py` |
 | Banco Central: só códigos de série saem; cache de 12 h com aviso de dado antigo | `indicadores/bcb.py` |
 | Simulação do rotativo respeita o teto legal e avisa que é estimativa | `indicadores/consultas.py` |
@@ -612,13 +618,29 @@ Em `~/.prisma`: `chaves.json` (token dos serviços), `app/prisma.db` (dados da P
 
 O que ainda falta: uma defesa mais forte contra prompt injection (os filtros atuais pegam só as tentativas óbvias) e persistir o histórico do orquestrador.
 
+## MLOps: avaliações, telemetria e CI
+
+Detalhes em [`../docs/mlops.md`](../docs/mlops.md). Em resumo:
+
+| O quê | Comando | O que mede |
+|---|---|---|
+| Roteamento do orquestrador | `./prisma.sh orquestrador avaliar` | escopo, agentes e uso dos dados em 24 casos (`orquestrador/casos_roteamento.jsonl`); usa o Gemini |
+| Busca do Especialista | `./prisma.sh especialista avaliar` | acerto, MRR e nota mínima sugerida em 22 perguntas |
+| SQL do agente-sql | `cd ../agente-sql && python avaliar.py --hoje 2026-11-25` | fatos esperados em 44 casos, com gabarito por SQL |
+| Latência, tokens e custo | `./prisma.sh orquestrador custos [--dias 7] [--json]` | p50/p95 por etapa, chamadas ao Gemini por componente, versões dos prompts, guardião e custo (com `PRISMA_PRECO_*` no `.env`) |
+| Integração contínua | automático, a cada push (`.github/workflows/testes.yml`) | pyflakes, shellcheck, diagramas em dia e todos os testes |
+
+A telemetria (`comum/telemetria.py`, em `~/.prisma/logs/telemetria.jsonl`) **nunca guarda a pergunta, a resposta ou dados financeiros**: só tempos, tokens, rota, destinos, guardião e o hash do prompt. Desligue com `PRISMA_TELEMETRIA=0`.
+
+**Dados fictícios para demonstração e testes com usuários:** `./prisma.sh demo` cria a pessoa fictícia "Ana" em `~/.prisma/demo/prisma.db` (pelo próprio `gerar_banco.py`) e mostra o gabarito das tarefas. Para usar, `PRISMA_APP_DB=~/.prisma/demo/prisma.db` no `.env`. O protocolo está em [`../docs/testes-com-usuarios.md`](../docs/testes-com-usuarios.md).
+
 ## Testes
 
 ```bash
 ./prisma.sh testes
 ```
 
-Rodam sem internet, com índice e bancos descartáveis, embeddings falsos e um Gemini falso (41 testes). Cobrem o orquestrador (barreiras, roteamento, guardião, histórico e falhas de agente), a manutenção da RAG, a busca por palavras, a avaliação da busca, o resumo do mês e a análise de onde economizar no banco da Pluggy, o Agente de Indicadores (com a API do Banco Central simulada), o Agente de Consultas (com o código do PrismaAPP) e a compatibilidade com o agente-sql. Os testes do próprio agente-sql ficam em `../agente-sql` (`python -m pytest`).
+Rodam sem internet, com índice e bancos descartáveis, embeddings falsos e um Gemini falso (49 testes; também no CI do GitHub). Cobrem o orquestrador (barreiras, roteamento, guardião, histórico e falhas de agente), a telemetria e a avaliação do roteamento, os dados fictícios, a manutenção da RAG, a busca por palavras, a avaliação da busca, o resumo do mês e a análise de onde economizar no banco da Pluggy, o Agente de Indicadores (com a API do Banco Central simulada), o Agente de Consultas (com o código do PrismaAPP) e a compatibilidade com o agente-sql. Os testes do próprio agente-sql ficam em `../agente-sql` (`python -m pytest`).
 
 ## Estrutura do repositório
 
@@ -631,11 +653,12 @@ Prisma/
 
 ```
 projeto_agentes/
-├── orquestrador/          # LangGraph: entrada, classificar, consultar em paralelo, guardião e histórico
+├── orquestrador/          # LangGraph: entrada, classificar, consultar em paralelo, guardião e histórico; avaliação do roteamento
 ├── especialista/          # RAG (rag.py), análise dos dados (dados.py, formato.py), prompt (agente.py), registro, MCP
 ├── indicadores/           # API do Banco Central com cache, simulação e MCP
 ├── consultas/             # text-to-SQL do PrismaAPP sobre o banco da Pluggy, com MCP
-├── comum/                 # .env, token, cliente MCP e servidor HTTP com token
+├── comum/                 # .env, token, telemetria, cliente MCP e servidor HTTP com token
+├── demo/                  # dados fictícios da "Ana" (./prisma.sh demo)
 ├── base_conhecimento/     # 37 materiais em JSONL + fontes.json + atualizações da equipe
 ├── docs/                  # diagramas (gerados por docs/gerar_diagramas.py)
 ├── perguntas_respostas_prisma(in).csv   # benchmark do agente-sql (agente-sql/avaliar.py)
@@ -671,4 +694,5 @@ projeto_agentes/
 - O guardião confere se cada número existe nos dados, mas não se a consulta interpretou a pergunta como a pessoa quis. Ex.: em "quanto eu devo", o agente-sql somou só a fatura atual dos cartões, sem as parcelas futuras.
 - O histórico do orquestrador fica na memória do processo e se perde ao reiniciar.
 - O Agente de Consultas depende da estrutura do código do assistente do PrismaAPP.
-- Próximos passos: notificações dos agentes para o app (mudanças de gasto, juros), histórico persistente no orquestrador e revisão da base de conhecimento.
+- A base de conhecimento é 47,8% sobre investimentos e mercado de capitais e só 7,5% sobre orçamento e poupança, um viés em relação ao público (veja [`../docs/etica-lgpd-e-vies.md`](../docs/etica-lgpd-e-vies.md)).
+- Próximos passos: rebalancear a base de conhecimento, rodar os testes com usuários, notificações dos agentes para o app (mudanças de gasto, juros) e histórico persistente no orquestrador.

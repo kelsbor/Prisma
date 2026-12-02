@@ -49,8 +49,13 @@ def formatar(r: dict | None) -> str:
                 f"{e['onde']} {brl(e['total'])} em {e['compras']} compras" for e in u["estabelecimentos"]))
     if r.get("gastos_recorrentes"):
         linhas.append("Gastos que se repetem todo mês: " + "; ".join(
-            f"{g['onde']} ({g['categoria']}), média de {brl(g['valor_medio'])} por mês, há {g['meses_seguidos']} meses"
+            f"{g['onde']} ({g['categoria']}), média de {brl(g['media_por_mes'])} por mês, em {g['meses']} meses"
+            + (f" ({g['compras']} compras)" if g.get("compras", 0) > g["meses"] else "")
             for g in r["gastos_recorrentes"]))
+    j = r.get("juros_e_tarifas_90_dias")
+    if j and j.get("total"):
+        linhas.append(f"Juros e tarifas pagos (90 dias): {brl(j['total'])} — " + "; ".join(
+            f"{i['o_que']} {brl(i['total'])} ({i['vezes']} vez(es))" for i in j["itens"]))
     p = r.get("parcelas_futuras")
     if p and p.get("quantidade"):
         linhas.append(f"Parcelas futuras: {brl(p['total'])} em {p['quantidade']} parcela(s)")

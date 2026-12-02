@@ -19,7 +19,9 @@ MSG_BLOQUEADO = ("Não posso atender esse pedido. Posso ajudar com os seus gasto
 MSG_LONGA = f"A mensagem é longa demais (máximo de {MAX_PERGUNTA} caracteres). Tente resumir a pergunta."
 MSG_FORA_DO_ESCOPO = ("Não vou responder a essa pergunta porque ela não é sobre finanças. O Prisma só responde "
                       "perguntas sobre os seus gastos e entradas, saldo, fatura e limite dos cartões, educação "
-                      "financeira e indicadores do Banco Central, como Selic, inflação e juros.")
+                      "financeira e indicadores do Banco Central, como Selic, inflação e juros. Se você estiver "
+                      "passando por um momento difícil, o CVV (Centro de Valorização da Vida) atende 24 horas, "
+                      "de graça, pelo telefone 188 ou pelo chat em cvv.org.br.")
 MSG_CONVERSA = ("Estou por aqui! Posso responder sobre os seus gastos e entradas, saldo, fatura e limite dos "
                 "cartões, explicar conceitos de finanças ou trazer juros, Selic e inflação do Banco Central.")
 

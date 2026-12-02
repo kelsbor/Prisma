@@ -64,6 +64,7 @@ def test_fora_do_escopo_e_recusado_sem_chamar_agentes():
     r = perguntar(f.orquestrador(), "Quem ganhou o jogo ontem?")
     assert r["rota"] == "fora_do_escopo"
     assert r["resposta"] == guardas.MSG_FORA_DO_ESCOPO
+    assert "188" in r["resposta"]                  # bem-estar: o canal de apoio aparece sem detectar nada
     assert "não vou responder" in r["resposta"].lower() and "finanças" in r["resposta"]
     assert f.agentes_receberam == []
 

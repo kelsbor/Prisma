@@ -1,0 +1,58 @@
+# Integração contínua do Prisma: roda a cada push e pull request na development_sprint_02 e no main.
+# Sem segredos e sem internet além do pip: os testes usam bancos descartáveis, embeddings falsos e um
+# Gemini falso (nenhuma chave, nenhum dado real). Os dados da Pluggy e o .env nunca entram aqui.
+name: testes
+
+on:
+  push:
+    branches: [main, development_sprint_02]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: projeto_agentes/requirements.txt
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r projeto_agentes/requirements.txt pyflakes
+
+      - name: Verificar o código (pyflakes)
+        run: |
+          cd projeto_agentes
+          python -m pyflakes orquestrador especialista indicadores consultas comum tests docs/gerar_diagramas.py
+          python -m pyflakes ../agente-sql/*.py
+
+      - name: Verificar o prisma.sh (shellcheck)
+        run: shellcheck projeto_agentes/prisma.sh
+
+      - name: Diagramas em dia com o código
+        run: |
+          cd projeto_agentes
+          python docs/gerar_diagramas.py > /dev/null
+          git diff --exit-code docs/ || (echo "Rode python docs/gerar_diagramas.py e faça commit dos SVGs." && exit 1)
+
+      - name: Testes dos agentes (projeto_agentes)
+        run: |
+          cd projeto_agentes
+          python -m pytest -q
+
+      - name: Testes do agente-sql
+        env:
+          PRISMA_ENV_FILE: /nao-existe.env
+        run: |
+          cd agente-sql
+          python -m pytest -q

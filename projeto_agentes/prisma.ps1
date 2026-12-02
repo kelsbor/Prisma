@@ -9,6 +9,7 @@ Faz o mesmo que o prisma.sh do Linux.
   .\prisma.ps1 logs [agente]   últimas linhas do log (indicadores, especialista ou consultas)
   .\prisma.ps1 env          mostra a configuração (.env), sem expor segredos
   .\prisma.ps1 pluggy       baixa contas e transações da Pluggy para o banco local
+  .\prisma.ps1 demo         dados fictícios para demonstração e testes com usuários (~/.prisma/demo)
   .\prisma.ps1 indexar      atualiza o índice da base de conhecimento
   .\prisma.ps1 testes       roda os testes
   .\prisma.ps1 sql "pergunta"                   agente-sql (inclui saldo, fatura e limite)
@@ -17,6 +18,8 @@ Faz o mesmo que o prisma.sh do Linux.
   .\prisma.ps1 consultas perguntar "pergunta"
   .\prisma.ps1 indicadores juros
   .\prisma.ps1 orquestrador chat                 conversa com todos os agentes (só finanças)
+  .\prisma.ps1 orquestrador avaliar              mede o roteamento do orquestrador (usa o Gemini)
+  .\prisma.ps1 orquestrador custos [--dias 7]    latência, tokens e custo do Gemini (telemetria)
 
 Se o PowerShell bloquear scripts: powershell -ExecutionPolicy Bypass -File .\prisma.ps1 iniciar
 #>
@@ -287,6 +290,7 @@ switch ($Comando) {
         foreach ($n in $nomes) { Write-Host "== $n"; $l = Join-Path $Run "$n.log"; if (Test-Path $l) { Get-Content $l -Tail 20 } }
     }
     "pluggy"    { Preparar; & $Py (Join-Path $PastaSql "gerar_banco.py") }
+    "demo"      { Preparar; & $Py -m demo }
     "indexar"   { Preparar; & $Py -m especialista indexar }
     "testes"    { Preparar; $env:INDICADORES_URL = ""; & $Py -m pytest }
     "sql"       { Preparar; Sql ($Resto -join " ") }
@@ -304,5 +308,5 @@ switch ($Comando) {
         if (Saudavel "especialista") { $env:ESPECIALISTA_URL = "http://127.0.0.1:$($Agentes['especialista'])" }
         & $Py -m orquestrador @Resto
     }
-    default { Get-Content -Path $PSCommandPath -TotalCount 22 | Select-Object -Skip 1 | ForEach-Object { $_ -replace "^\s{0,2}", "" } }
+    default { Get-Content -Path $PSCommandPath -TotalCount 24 | Select-Object -Skip 1 | ForEach-Object { $_ -replace "^\s{0,2}", "" } }
 }

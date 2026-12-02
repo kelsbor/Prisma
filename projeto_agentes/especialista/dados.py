@@ -40,7 +40,7 @@ def resumo(periodo: str | None = None, hoje: date | None = None) -> dict:
     - o mês (AAAA-MM): entradas, gastos, saldo do mês e maiores categorias. Sem período, usa o mês atual;
       se ele ainda tem poucos lançamentos (ex.: dia 1º), usa o último mês com dados e diz isso;
     - os últimos 90 dias: onde a pessoa mais gasta (categorias e estabelecimentos, com média por mês),
-      gastos que se repetem todo mês (assinaturas, mensalidades) e quanto ainda vem de parcelas futuras;
+      gastos que se repetem todo mês (assinaturas, mensalidades), juros e tarifas pagos e as parcelas futuras;
     - as contas: saldo, fatura atual, limite e quanto do limite do cartão está em uso.
     Parcelas futuras não entram nos gastos do mês nem dos 90 dias."""
     hoje_d = hoje or date.today()
@@ -82,9 +82,17 @@ def resumo(periodo: str | None = None, hoje: date | None = None) -> dict:
             (inicio_90, hoje)).fetchall()
         recorrentes = con.execute(
             "SELECT COALESCE(NULLIF(trim(estabelecimento), ''), trim(descricao)) AS onde, "
-            "COUNT(DISTINCT substr(data, 1, 7)) AS meses, ROUND(AVG(valor_gasto), 2), categoria "
+            "COUNT(DISTINCT substr(data, 1, 7)) AS meses, "
+            "ROUND(SUM(valor_gasto) / COUNT(DISTINCT substr(data, 1, 7)), 2) AS por_mes, COUNT(*), categoria "
             "FROM vw_registers WHERE data > ? AND data <= ? AND valor_gasto > 0 AND COALESCE(total_parcelas, 0) <= 1 "
-            "GROUP BY onde HAVING meses >= 3 ORDER BY AVG(valor_gasto) DESC LIMIT 8", (inicio_120, hoje)).fetchall()
+            "GROUP BY onde HAVING meses >= 3 ORDER BY por_mes DESC LIMIT 8", (inicio_120, hoje)).fetchall()
+        # crédito caro e tarifas: o gasto mais fácil de evitar (juros do cheque especial, rotativo, IOF, tarifas)
+        juros = con.execute(
+            f"SELECT COALESCE(NULLIF(trim(categoria), ''), trim(descricao)), ROUND(SUM(valor_gasto), 2), COUNT(*) "
+            f"FROM vw_registers WHERE {janela} AND (lower(categoria) LIKE '%juros%' OR lower(categoria) LIKE '%tarifa%' "
+            "OR lower(categoria) LIKE '%encargo%' OR upper(descricao) LIKE '%JUROS%' OR upper(descricao) LIKE '%IOF%' "
+            "OR upper(descricao) LIKE '%ENCARGO%' OR upper(descricao) LIKE '%TARIFA%' OR upper(descricao) LIKE '%MULTA%') "
+            "GROUP BY 1 ORDER BY 2 DESC", (inicio_90, hoje)).fetchall()
         futuras = con.execute("SELECT COALESCE(SUM(valor_gasto), 0), COUNT(*) FROM vw_registers "
                               "WHERE data > ? AND valor_gasto > 0", (hoje,)).fetchone()
         try:
@@ -118,8 +126,10 @@ def resumo(periodo: str | None = None, hoje: date | None = None) -> dict:
                                 for c, t, n in cat_90],
             "estabelecimentos": [{"onde": o, "total": t, "compras": n} for o, t, n in est_90],
         },
-        "gastos_recorrentes": [{"onde": o, "meses_seguidos": m, "valor_medio": v, "categoria": c}
-                               for o, m, v, c in recorrentes],
+        "gastos_recorrentes": [{"onde": o, "meses": m, "media_por_mes": v, "compras": n, "categoria": c}
+                               for o, m, v, n, c in recorrentes],
+        "juros_e_tarifas_90_dias": {"total": round(sum(t for _, t, _ in juros), 2),
+                                    "itens": [{"o_que": o, "total": t, "vezes": n} for o, t, n in juros]},
         "parcelas_futuras": {"total": round(futuras[0], 2), "quantidade": futuras[1]},
         "contas": [conta(*c) for c in contas],
     }
