@@ -17,6 +17,7 @@ perguntas de continuação ("e no mês anterior?").
 """
 
 import copy
+import hashlib
 import os
 from datetime import date
 from typing import Annotated, Literal, TypedDict
@@ -28,6 +29,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import Send
 from pydantic import BaseModel, Field
 
+from comum import telemetria
 from comum.config import log
 from orquestrador import agentes, guardas
 
@@ -115,6 +117,11 @@ RESPOSTAS DOS AGENTES
 
 
 # ------------------------------------------------------------------ estado
+def _juntar_tempos(atual: dict | None, novos: dict | None) -> dict:
+    """Tempo (ms) de cada etapa da pergunta atual; None zera para a próxima pergunta."""
+    return {} if novos is None else {**(atual or {}), **novos}
+
+
 def _juntar_resultados(atual: list | None, novos: list | None) -> list:
     """Resultados acumulam entre os Sends da mesma pergunta; None zera para a próxima pergunta."""
     return [] if novos is None else (atual or []) + novos
@@ -129,6 +136,7 @@ class Estado(TypedDict, total=False):
     classificacao: dict
     resultados: Annotated[list[dict], _juntar_resultados]
     conferidos: list[dict]          # resultados depois do guardião
+    tempos: Annotated[dict, _juntar_tempos]   # ms por etapa (telemetria; nunca guarda conteúdo)
 
 
 # ------------------------------------------------------------------ LLMs (Gemini), criados só quando usados
@@ -144,11 +152,22 @@ def classificador_gemini():
 
     async def classificar(pergunta: str, historico: str, hoje: str) -> Classificacao:
         nonlocal modelo
-        modelo = modelo or _llm().with_structured_output(Classificacao)
-        return await modelo.ainvoke([
-            SystemMessage(PROMPT_CLASSIFICAR.format(hoje=hoje)),
-            HumanMessage(f"HISTÓRICO DA CONVERSA\n{historico or '(vazio)'}\n\nMENSAGEM ATUAL\n{pergunta}"),
-        ])
+        modelo = modelo or _llm().with_structured_output(Classificacao, include_raw=True)
+        t = telemetria.Cronometro()
+        try:
+            r = await modelo.ainvoke([
+                SystemMessage(PROMPT_CLASSIFICAR.format(hoje=hoje)),
+                HumanMessage(f"HISTÓRICO DA CONVERSA\n{historico or '(vazio)'}\n\nMENSAGEM ATUAL\n{pergunta}"),
+            ])
+        except Exception as e:
+            telemetria.registrar_llm("orquestrador", "classificar", MODELO_LLM, PROMPT_CLASSIFICAR, t.ms(),
+                                     ok=False, erro=type(e).__name__)
+            raise
+        telemetria.registrar_llm("orquestrador", "classificar", MODELO_LLM, PROMPT_CLASSIFICAR, t.ms(),
+                                 r.get("raw"), ok=r.get("parsed") is not None)
+        if r.get("parsed") is None:
+            raise ValueError(f"classificação inválida: {r.get('parsing_error')}")
+        return r["parsed"]
     return classificar
 
 
@@ -158,7 +177,14 @@ def redator_gemini():
     async def redigir(pergunta: str, respostas: str) -> str:
         nonlocal modelo
         modelo = modelo or _llm()
-        r = await modelo.ainvoke(PROMPT_SINTETIZAR.format(pergunta=pergunta, respostas=respostas))
+        t = telemetria.Cronometro()
+        try:
+            r = await modelo.ainvoke(PROMPT_SINTETIZAR.format(pergunta=pergunta, respostas=respostas))
+        except Exception as e:
+            telemetria.registrar_llm("orquestrador", "sintetizar", MODELO_LLM, PROMPT_SINTETIZAR, t.ms(),
+                                     ok=False, erro=type(e).__name__)
+            raise
+        telemetria.registrar_llm("orquestrador", "sintetizar", MODELO_LLM, PROMPT_SINTETIZAR, t.ms(), r)
         return str(r.text).strip()
     return redigir
 
@@ -183,25 +209,28 @@ def construir(classificador=None, redator=None, consultar=None, checkpointer=Non
     def entrada(estado: Estado) -> dict:
         texto, rota, mensagem = guardas.verificar_entrada(estado["pergunta"])
         return {"pergunta": texto, "rota": rota or "", "resposta": mensagem or "", "classificacao": {},
-                "resultados": None, "conferidos": [], "hoje": estado.get("hoje") or date.today().isoformat(),
+                "resultados": None, "conferidos": [], "tempos": None,
+                "hoje": estado.get("hoje") or date.today().isoformat(),
                 "messages": [HumanMessage(texto)]}
 
     async def classificar(estado: Estado) -> dict:
+        t = telemetria.Cronometro()
         try:
             c = await classificador(estado["pergunta"], _historico(estado["messages"]), estado["hoje"])
         except Exception as e:
             log("orquestrador", f"classificador falhou: {type(e).__name__}: {e}")
-            return {"rota": "indisponivel", "resposta": MSG_INDISPONIVEL}
+            return {"rota": "indisponivel", "resposta": MSG_INDISPONIVEL, "tempos": {"classificar": t.ms()}}
+        tempo = {"classificar": t.ms()}
         c = Classificacao.model_validate(c)
         if c.escopo != "financas":
             mensagem = {"fora_do_escopo": guardas.MSG_FORA_DO_ESCOPO, "conversa": guardas.MSG_CONVERSA}[c.escopo]
-            return {"rota": c.escopo, "resposta": mensagem, "classificacao": c.model_dump()}
+            return {"rota": c.escopo, "resposta": mensagem, "classificacao": c.model_dump(), "tempos": tempo}
         destinos = [d for d in ORDEM if d in c.destinos] or ["conceitos"]
         if "indicadores" in destinos and c.indicadores is None:
             c.indicadores = PedidoIndicadores()
         c.destinos = destinos
         log("orquestrador", f"destinos: {', '.join(destinos)} · pergunta: {c.pergunta_autonoma}")
-        return {"rota": "agentes", "classificacao": c.model_dump()}
+        return {"rota": "agentes", "classificacao": c.model_dump(), "tempos": tempo}
 
     def para_os_agentes(estado: Estado):
         if estado["rota"] != "agentes":
@@ -216,11 +245,17 @@ def construir(classificador=None, redator=None, consultar=None, checkpointer=Non
                 for d in c["destinos"]]
 
     async def consultar_agente(pedido: dict) -> dict:
+        t = telemetria.Cronometro()
         r = await consultar(pedido["destino"], pedido["pergunta"], pedido.get("indicadores"),
                             pedido.get("usar_meus_dados", False))
-        return {"resultados": [r.como_dict()]}
+        return {"resultados": [r.como_dict()], "tempos": {f"agente_{pedido['destino']}": t.ms()}}
 
     async def sintetizar(estado: Estado) -> dict:
+        t = telemetria.Cronometro()
+        saida = await _sintetizar(estado)
+        return {**saida, "tempos": {"sintetizar": t.ms()}}
+
+    async def _sintetizar(estado: Estado) -> dict:
         resultados = sorted((copy.deepcopy(r) for r in estado.get("resultados") or []),
                             key=lambda r: ORDEM.index(r["destino"]))
         validos = [r for r in resultados if r["ok"]]
@@ -282,11 +317,21 @@ class Orquestrador:
         self.grafo = construir(**kwargs)
 
     async def perguntar(self, pergunta: str, conversa_id: str = "padrao", hoje: date | None = None) -> dict:
+        t = telemetria.Cronometro()
         estado = await self.grafo.ainvoke(
             {"pergunta": pergunta, "hoje": (hoje or date.today()).isoformat()},
             {"configurable": {"thread_id": conversa_id}},
         )
         c = estado.get("classificacao") or {}
+        # Telemetria sem conteúdo: só tempos, rota, destinos e guardião (nem a pergunta nem a resposta).
+        telemetria.registrar({
+            "tipo": "pergunta", "ms_total": t.ms(), "tempos": estado.get("tempos") or {},
+            "rota": estado.get("rota") or "", "destinos": c.get("destinos", []),
+            "guardiao": {r["destino"]: r.get("detalhes", {}).get("guardiao") for r in estado.get("conferidos") or []
+                         if r.get("detalhes", {}).get("guardiao")},
+            "conversa": hashlib.sha1(conversa_id.encode()).hexdigest()[:8], "tamanho_pergunta": len(pergunta),
+            "modelo": MODELO_LLM, "prompt_classificar": telemetria.versao_prompt(PROMPT_CLASSIFICAR),
+        })
         return {
             "resposta": estado["resposta"],
             "rota": estado.get("rota") or "",

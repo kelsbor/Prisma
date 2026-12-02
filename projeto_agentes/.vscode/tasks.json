@@ -252,6 +252,58 @@
       }
     },
     {
+      "label": "Orquestrador: avaliar o roteamento (MLOps)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "avaliar"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "avaliar"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Orquestrador: latência, tokens e custo (MLOps)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "custos"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "custos"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
       "label": "Especialista: perguntar com os meus dados",
       "type": "shell",
       "command": "./prisma.sh",

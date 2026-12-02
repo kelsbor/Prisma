@@ -6,6 +6,7 @@ Regra de ouro: os números vêm do banco da Pluggy (SQL), do Python e do Banco C
 import os
 import time
 
+from comum import telemetria
 from especialista import log_prompts, rag
 from especialista.formato import formatar
 
@@ -24,7 +25,7 @@ Regras:
 - Não recomende produtos financeiros específicos (ações, fundos, bancos). Não julgue gastos.
 - Se os gastos do mês passam das entradas, comece acolhendo, sem tom de alarme, e priorize um passo pequeno e possível.
 - Os dados da pessoa vêm do Open Finance: não peça para ela anotar ou registrar gastos.
-- Se a pergunta for sobre onde economizar ou como reduzir gastos, comece pelos DADOS DO USUÁRIO: aponte 2 ou 3 pontos concretos (as maiores categorias e estabelecimentos dos últimos 90 dias, gastos recorrentes, o uso do limite do cartão e as parcelas futuras), com os valores exatos que estão nos dados, e só depois traga as dicas dos trechos.
+- Se a pergunta for sobre onde economizar ou como reduzir gastos, comece pelos DADOS DO USUÁRIO: aponte 2 ou 3 pontos concretos (juros e tarifas pagos, as maiores categorias e estabelecimentos dos últimos 90 dias, gastos recorrentes, o uso do limite do cartão e as parcelas futuras), com os valores exatos que estão nos dados, e só depois traga as dicas dos trechos.
 - Se houver "Observação" nos dados, diga a que período os números se referem.
 - Escreva os valores exatamente como aparecem em DADOS DO USUÁRIO e nos INDICADORES (ex.: R$ 2.227,60; 16,4%), sem trocar vírgula por ponto nem somar valores.
 - Responda em português do Brasil, curto, com valores como R$ 1.234,56.
@@ -63,7 +64,14 @@ def perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[s
             raise RuntimeError("GOOGLE_API_KEY não definida")
         from langchain_google_genai import ChatGoogleGenerativeAI
         llm = ChatGoogleGenerativeAI(model=MODELO_LLM)
-        resposta = llm.invoke(prompt)
+        t = telemetria.Cronometro()
+        try:
+            resposta = llm.invoke(prompt)
+        except Exception as e:
+            telemetria.registrar_llm("especialista", "redigir", MODELO_LLM, PROMPT, t.ms(), ok=False,
+                                     erro=type(e).__name__)
+            raise
+        telemetria.registrar_llm("especialista", "redigir", MODELO_LLM, PROMPT, t.ms(), resposta)
         saida = {"resposta": str(resposta.text), "fontes": fontes, "gerado_por": "gemini"}
     except Exception as e:  # sem chave, sem internet, cota esgotada: devolve os trechos para a pessoa ler
         saida = {"resposta": "Não consegui gerar a resposta agora. Estes são os trechos mais próximos da sua pergunta.",
