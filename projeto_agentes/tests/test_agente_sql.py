@@ -99,3 +99,19 @@ def test_download_da_pluggy_e_compatibilidade(agente_sql, monkeypatch):
     assert resultado["linhas"] == [[48.7]]
     with pytest.raises(agente_sql.agente.guardas.SqlRejeitado):                              # somente leitura
         agente_sql.agente.executar_sql("DELETE FROM transaction_fact")
+
+def test_pagamento_de_fatura_sem_categoria_vira_transferencia(agente_sql, monkeypatch):
+    """No cartão, o crédito do pagamento da fatura às vezes chega sem categoria: não pode virar estorno."""
+    cartao = TRANSACOES["k1"] + [
+        {"id": "t4", "date": "2026-10-11T12:00:00Z", "description": "Pagamento recebido", "amount": -800, "type": "CREDIT"},
+        {"id": "t5", "date": "2026-10-13T12:00:00Z", "description": "PGTO DEBITO CONTA", "amount": -50, "type": "CREDIT"},
+        {"id": "t6", "date": "2026-10-14T12:00:00Z", "description": "ESTORNO IFOOD", "amount": -20, "type": "CREDIT"},
+    ]
+    monkeypatch.setitem(TRANSACOES, "k1", cartao)
+    agente_sql.gerar.main()
+    con = sqlite3.connect(agente_sql.banco)
+    tipos = {r[0]: r[1:] for r in con.execute("SELECT transacao_id, tipo, valor_gasto FROM vw_registers")}
+    con.close()
+    assert tipos["t4"] == ("transferencia", 0) and tipos["t5"] == ("transferencia", 0)
+    assert tipos["t6"] == ("estorno", -20.0)                                   # estorno de verdade continua estorno
+    assert tipos["t2"][0] == "transferencia"                                   # o lado da conta segue pela categoria
