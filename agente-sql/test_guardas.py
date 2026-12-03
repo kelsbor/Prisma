@@ -127,6 +127,32 @@ class FluxoComBarreirasTest(BancoDeTeste):
         with patch.object(agente, "perguntar_ao_llm", side_effect=modelo):
             return agente.responder_detalhado(pergunta, date(2026, 11, 25), log_detalhes=False)
 
+    def test_categoria_mercado_e_deterministica_e_nao_usa_o_modelo(self):
+        perguntas = (
+            "quanto gastei com mercado em outubro de 2026?",
+            "Quanto eu gastei na categoria mercado no mês de outubro de 2026?",
+            "quanto gastei com supermercado em outubro de 2026?",
+        )
+        with patch.object(agente, "perguntar_ao_llm", side_effect=AssertionError("não deve chamar o modelo")):
+            respostas = [agente.responder_detalhado(pergunta, date(2026, 11, 25)) for pergunta in perguntas]
+
+        for resultado in respostas:
+            self.assertEqual(resultado["status"], "sucesso")
+            self.assertEqual(resultado["dados"]["linhas"], [[133.45, 2]])
+            self.assertIn("lower(categoria) LIKE '%mercado%'", resultado["sql"])
+            self.assertIn("data <= '2026-11-25'", resultado["sql"])
+            self.assertNotIn("descricao", resultado["sql"])
+            self.assertNotIn("estabelecimento", resultado["sql"])
+            self.assertEqual(resultado["resposta"], "Em outubro de 2026, você gastou R$ 133,45 com mercado, em 2 compras.")
+
+    def test_categoria_mercado_sem_registros_responde_deterministicamente(self):
+        with patch.object(agente, "perguntar_ao_llm", side_effect=AssertionError("não deve chamar o modelo")):
+            resultado = agente.responder_detalhado("quanto gastei com mercado em setembro de 2026?",
+                                                   date(2026, 11, 25))
+
+        self.assertEqual(resultado["dados"]["linhas"], [[0, 0]])
+        self.assertEqual(resultado["resposta"], "Não encontrei gastos na categoria Mercado em setembro de 2026.")
+
     def test_sql_recusado_ganha_uma_correcao(self):
         r = self.rodar("quanto gastei?", ["SELECT * FROM transaction_fact",
                                           "SELECT ROUND(SUM(valor_gasto), 2) AS total FROM vw_registers",
