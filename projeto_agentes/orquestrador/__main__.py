@@ -16,6 +16,9 @@ p.add_argument("--json", action="store_true", help="mostra rota, destinos e stat
 sub.add_parser("chat", help="conversa no terminal, com histórico (ENTER vazio para sair)")
 av = sub.add_parser("avaliar", help="mede o roteamento (escopo e agentes) com os casos de teste; usa o Gemini")
 av.add_argument("--json", action="store_true")
+av.add_argument("--pausa", type=float, default=4.0,
+                help="segundos de espera entre um caso e outro, para não estourar o limite por minuto do Gemini "
+                     "(padrão 4)")
 cu = sub.add_parser("custos", help="latência, tokens e custo do Gemini registrados pela telemetria")
 cu.add_argument("--dias", type=int, help="só os últimos N dias")
 cu.add_argument("--json", action="store_true")
@@ -65,7 +68,7 @@ try:
         from orquestrador import avaliacao
         if not os.getenv("GOOGLE_API_KEY"):
             raise SystemExit("A avaliação usa o Gemini: coloque a GOOGLE_API_KEY no .env.")
-        r = asyncio.run(avaliacao.avaliar())
+        r = asyncio.run(avaliacao.avaliar(pausa=args.pausa))
         print(json.dumps(r, ensure_ascii=False, indent=2)) if args.json else avaliacao.imprimir(r)
     elif args.comando == "custos":
         from comum import telemetria

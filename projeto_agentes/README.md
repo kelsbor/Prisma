@@ -530,7 +530,7 @@ Todos rodam em `projeto_agentes/`. `./prisma.sh <agente> ...` usa o Python do `.
 | `./prisma.sh orquestrador chat` | conversa com todos os agentes, com histórico (só finanças) |
 | `./prisma.sh orquestrador perguntar "<pergunta>" [--json]` | uma pergunta; com `--json`, mostra a rota, os destinos e o guardião de cada agente |
 | `./prisma.sh orquestrador servidor --http [--port 8008]` | sobe o orquestrador como serviço MCP (ferramenta `conversar`) |
-| `./prisma.sh orquestrador avaliar [--json]` | mede o roteamento do orquestrador com 24 casos (usa o Gemini) |
+| `./prisma.sh orquestrador avaliar [--json] [--pausa S]` | mede o roteamento do orquestrador com 24 casos (usa o Gemini; espera S segundos entre os casos, padrão 4, e repete após erro 429) |
 | `./prisma.sh orquestrador custos [--dias N] [--json]` | latência, tokens e custo do Gemini registrados pela telemetria |
 | `./prisma.sh demo` | cria os dados fictícios da "Ana" para demonstração e testes com usuários, e mostra o gabarito |
 | `./prisma.sh app [parar]` | assistente do PrismaAPP na porta 8010, com o mesmo `.env` |
