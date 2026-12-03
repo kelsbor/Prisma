@@ -154,17 +154,19 @@ def classificador_gemini():
         nonlocal modelo
         modelo = modelo or _llm().with_structured_output(Classificacao, include_raw=True)
         t = telemetria.Cronometro()
+        mensagens = [
+            {"role": "system", "content": PROMPT_CLASSIFICAR.format(hoje=hoje)},
+            {"role": "user", "content": f"HISTÓRICO DA CONVERSA\n{historico or '(vazio)'}\n\n"
+                                        f"MENSAGEM ATUAL\n{pergunta}"},
+        ]
         try:
-            r = await modelo.ainvoke([
-                SystemMessage(PROMPT_CLASSIFICAR.format(hoje=hoje)),
-                HumanMessage(f"HISTÓRICO DA CONVERSA\n{historico or '(vazio)'}\n\nMENSAGEM ATUAL\n{pergunta}"),
-            ])
+            r = await modelo.ainvoke([SystemMessage(mensagens[0]["content"]), HumanMessage(mensagens[1]["content"])])
         except Exception as e:
             telemetria.registrar_llm("orquestrador", "classificar", MODELO_LLM, PROMPT_CLASSIFICAR, t.ms(),
-                                     ok=False, erro=type(e).__name__)
+                                     ok=False, erro=type(e).__name__, conteudo_entrada=mensagens)
             raise
         telemetria.registrar_llm("orquestrador", "classificar", MODELO_LLM, PROMPT_CLASSIFICAR, t.ms(),
-                                 r.get("raw"), ok=r.get("parsed") is not None)
+                                 r.get("raw"), ok=r.get("parsed") is not None, conteudo_entrada=mensagens)
         if r.get("parsed") is None:
             raise ValueError(f"classificação inválida: {r.get('parsing_error')}")
         return r["parsed"]
@@ -178,13 +180,15 @@ def redator_gemini():
         nonlocal modelo
         modelo = modelo or _llm()
         t = telemetria.Cronometro()
+        prompt = PROMPT_SINTETIZAR.format(pergunta=pergunta, respostas=respostas)
         try:
-            r = await modelo.ainvoke(PROMPT_SINTETIZAR.format(pergunta=pergunta, respostas=respostas))
+            r = await modelo.ainvoke(prompt)
         except Exception as e:
             telemetria.registrar_llm("orquestrador", "sintetizar", MODELO_LLM, PROMPT_SINTETIZAR, t.ms(),
-                                     ok=False, erro=type(e).__name__)
+                                     ok=False, erro=type(e).__name__, conteudo_entrada=prompt)
             raise
-        telemetria.registrar_llm("orquestrador", "sintetizar", MODELO_LLM, PROMPT_SINTETIZAR, t.ms(), r)
+        telemetria.registrar_llm("orquestrador", "sintetizar", MODELO_LLM, PROMPT_SINTETIZAR, t.ms(), r,
+                                 conteudo_entrada=prompt)
         return str(r.text).strip()
     return redigir
 
@@ -246,12 +250,18 @@ def construir(classificador=None, redator=None, consultar=None, checkpointer=Non
 
     async def consultar_agente(pedido: dict) -> dict:
         t = telemetria.Cronometro()
-        with telemetria.span("prisma.agent", {"prisma.agent.destination": pedido["destino"]}) as trace:
+        with telemetria.span("prisma.agent", {"prisma.agent.destination": pedido["destino"]},
+                             tipo="AGENT") as trace:
+            telemetria.definir_input(trace, pedido["pergunta"])
             r = await consultar(pedido["destino"], pedido["pergunta"], pedido.get("indicadores"),
                                 pedido.get("usar_meus_dados", False))
+            duracao = t.ms()
             if trace:
                 trace.set_attribute("prisma.agent.success", r.ok)
-        return {"resultados": [r.como_dict()], "tempos": {f"agente_{pedido['destino']}": t.ms()}}
+                trace.set_attribute("prisma.agent.duration_ms", duracao)
+            telemetria.definir_output(trace, r.como_dict())
+        return {"resultados": [r.como_dict()],
+                "tempos": {f"agente_{pedido['destino']}": duracao}}
 
     async def sintetizar(estado: Estado) -> dict:
         t = telemetria.Cronometro()
@@ -319,8 +329,13 @@ class Orquestrador:
     def __init__(self, **kwargs):
         self.grafo = construir(**kwargs)
 
-    async def perguntar(self, pergunta: str, conversa_id: str = "padrao", hoje: date | None = None) -> dict:
-        with telemetria.span("prisma.request") as trace:
+    async def perguntar(self, pergunta: str, conversa_id: str = "padrao", hoje: date | None = None,
+                        caso_id: str | None = None) -> dict:
+        atributos = {"session.id": conversa_id}
+        if caso_id:
+            atributos["prisma.eval.case_id"] = caso_id
+        with telemetria.span("prisma.request", atributos, tipo="AGENT") as trace:
+            telemetria.definir_input(trace, pergunta)
             t = telemetria.Cronometro()
             estado = await self.grafo.ainvoke(
                 {"pergunta": pergunta, "hoje": (hoje or date.today()).isoformat()},
@@ -343,6 +358,7 @@ class Orquestrador:
                 if guardiao:
                     trace.set_attribute("prisma.guardrail.numeric_grounding_rate",
                                         sum(status == "ok" for status in guardiao.values()) / len(guardiao))
+            telemetria.definir_output(trace, estado["resposta"])
             # Telemetria local sem conteúdo: pergunta e resposta não são gravadas neste JSONL.
             telemetria.registrar({
                 "tipo": "pergunta", "ms_total": duracao, "tempos": estado.get("tempos") or {},
@@ -355,6 +371,8 @@ class Orquestrador:
                 "rota": rota,
                 "destinos": destinos,
                 "pergunta_autonoma": c.get("pergunta_autonoma"),
-                "agentes": [{"destino": r["destino"], "ok": r["ok"], **r.get("detalhes", {})}
+                "agentes": [{"destino": r["destino"], "ok": r["ok"],
+                             "tempo_ms": (estado.get("tempos") or {}).get(f"agente_{r['destino']}"),
+                             **r.get("detalhes", {})}
                             for r in resultados],
             }

@@ -78,7 +78,7 @@ def test_origem_cache_antigo_e_normalizada_no_trace(monkeypatch):
         def __exit__(self, *args):
             return False
 
-    monkeypatch.setattr(consultas.telemetria, "span", lambda *args: Contexto())
+    monkeypatch.setattr(consultas.telemetria, "span", lambda *args, **kwargs: Contexto())
     monkeypatch.setattr(consultas, "_indicador", lambda nome: {"origem": "cache antigo", "aviso": "desatualizado"})
 
     assert consultas.indicador("selic")["origem"] == "cache antigo"

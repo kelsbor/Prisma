@@ -49,7 +49,7 @@ def test_avaliacao_aparece_no_json_com_indicadores_objetivos():
 
 def test_executor_agrega_rota_fatos_guardrail_e_latencia(monkeypatch):
     class OrquestradorFalso:
-        async def perguntar(self, pergunta, conversa_id, hoje):
+        async def perguntar(self, pergunta, conversa_id, hoje, caso_id=None):
             return {
                 "resposta": "Você gastou R$ 1.234,56.",
                 "rota": "agentes",

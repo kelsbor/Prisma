@@ -114,7 +114,7 @@ def test_phoenix_recusa_endpoint_externo(registro, monkeypatch):
     assert chamadas == []
 
 
-def test_phoenix_registra_apenas_metricas_estruturadas(registro, monkeypatch):
+def test_phoenix_registra_conteudo_somente_no_modo_sintetico(registro, monkeypatch):
     spans = []
     registros = []
     instrumentacoes = []
@@ -159,10 +159,13 @@ def test_phoenix_registra_apenas_metricas_estruturadas(registro, monkeypatch):
     monkeypatch.setitem(sys.modules, "openinference.instrumentation", instrumentation)
     monkeypatch.setitem(sys.modules, "openinference.instrumentation.langchain", langchain)
     monkeypatch.setenv("PRISMA_PHOENIX", "1")
+    monkeypatch.setenv("PRISMA_PHOENIX_CONTEUDO", "1")
     monkeypatch.setenv("PRISMA_PHOENIX_ENDPOINT", "http://127.0.0.1:6006")
 
     telemetria.registrar_llm("orquestrador", "classificar", "gemini-x", "pergunta privada", 120,
-                             types.SimpleNamespace(usage_metadata={"input_tokens": 25, "output_tokens": 8}))
+                             types.SimpleNamespace(usage_metadata={"input_tokens": 25, "output_tokens": 8},
+                                                   content="resposta sintética"),
+                             conteudo_entrada="pergunta sintética")
     telemetria.registrar_avaliacao("roteamento", 2, {"routing_accuracy": 0.5, "texto": "conteúdo privado"})
 
     assert [s.nome for s in spans] == ["prisma.llm.call", "prisma.evaluation"]
@@ -175,17 +178,51 @@ def test_phoenix_registra_apenas_metricas_estruturadas(registro, monkeypatch):
         "prisma.llm.success": True,
         "prisma.llm.input_tokens": 25,
         "prisma.llm.output_tokens": 8,
+        "openinference.span.kind": "LLM",
+        "input.value": "pergunta sintética",
+        "output.value": "resposta sintética",
     }
-    assert "pergunta privada" not in repr(spans[0].atributos)
+    assert "conteúdo privado" not in repr(spans[1].atributos)
     assert spans[1].atributos == {
         "prisma.eval.benchmark": "roteamento",
         "prisma.eval.cases": 2,
         "prisma.eval.routing_accuracy": 0.5,
+        "openinference.span.kind": "CHAIN",
     }
     assert registros[0]["endpoint"] == "http://127.0.0.1:6006/v1/traces"
     assert registros[0]["protocol"] == "http/protobuf" and registros[0]["batch"]
     assert registros[0]["auto_instrument"] is False
     assert instrumentacoes == [{"tracer_provider": telemetria._PHOENIX_PROVIDER}]
+
+
+def test_phoenix_nao_registra_payload_sem_opt_in(registro, monkeypatch):
+    class Span:
+        def __init__(self):
+            self.atributos = {}
+
+        def set_attribute(self, chave, valor):
+            self.atributos[chave] = valor
+
+    span = Span()
+    class Contexto:
+        def __enter__(self):
+            return span
+
+        def __exit__(self, *args):
+            return False
+
+    class Provider:
+        def get_tracer(self, nome):
+            return types.SimpleNamespace(start_as_current_span=lambda nome: Contexto())
+
+    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", Provider())
+    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", True)
+    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+
+    with telemetria.span("prisma.test") as trace:
+        telemetria.definir_input(trace, "conteúdo sintético")
+
+    assert "input.value" not in span.atributos
 
 
 def test_phoenix_indisponivel_nao_interrompe_chamada(registro, monkeypatch):

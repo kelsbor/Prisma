@@ -278,7 +278,9 @@ def indexar(refazer: bool = False) -> dict:
 def buscar(pergunta: str, k: int = 4) -> list[dict]:
     """Os k trechos mais parecidos com a pergunta, com fonte, página e nota (0 a 1)."""
     with telemetria.span("prisma.rag.retrieval", {"prisma.rag.k": k,
-                                                  "prisma.rag.embedding_mode": MODO_EMBEDDINGS}) as trace:
+                                                  "prisma.rag.embedding_mode": MODO_EMBEDDINGS},
+                         tipo="RETRIEVER") as trace:
+        telemetria.definir_input(trace, pergunta)
         try:
             achados = _abrir().similarity_search_with_relevance_scores(pergunta, k=k)
         except Exception:
@@ -290,5 +292,7 @@ def buscar(pergunta: str, k: int = 4) -> list[dict]:
             trace.set_attribute("prisma.rag.results", len(achados))
             if achados:
                 trace.set_attribute("prisma.rag.top_score", round(achados[0][1], 3))
-        return [{"fonte": d.metadata["fonte"], "pagina": d.metadata["pagina"], "nota": round(n, 3),
-                 "arquivo": d.metadata.get("arquivo", ""), "texto": d.page_content} for d, n in achados]
+        resultado = [{"fonte": d.metadata["fonte"], "pagina": d.metadata["pagina"], "nota": round(n, 3),
+                      "arquivo": d.metadata.get("arquivo", ""), "texto": d.page_content} for d, n in achados]
+        telemetria.definir_output(trace, resultado)
+        return resultado

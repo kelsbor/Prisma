@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 from comum.config import DATA_DIR, RAIZ, log
 
 _LABEL = re.compile(r"[a-zA-Z0-9_.-]{1,64}\Z")
+_OPENINFERENCE_KINDS = {"AGENT", "CHAIN", "LLM", "RETRIEVER", "TOOL"}
 _PHOENIX_PROVIDER = None
 _PHOENIX_TENTADO = False
 _PHOENIX_AVISOS: set[str] = set()
@@ -43,6 +44,19 @@ def ativa() -> bool:
 
 def phoenix_ativo() -> bool:
     return (os.getenv("PRISMA_PHOENIX") or "").lower() in {"1", "true", "yes", "on"}
+
+
+def phoenix_conteudo_ativo() -> bool:
+    return phoenix_ativo() and (os.getenv("PRISMA_PHOENIX_CONTEUDO") or "") == "1"
+
+
+def phoenix_base_url() -> str:
+    endpoint = os.getenv("PRISMA_PHOENIX_ENDPOINT") or "http://127.0.0.1:6006/v1/traces"
+    parsed = urlsplit(endpoint)
+    if (parsed.scheme not in {"http", "https"} or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+            or parsed.username or parsed.password or parsed.query or parsed.fragment):
+        raise ValueError("o endpoint OTLP precisa apontar para loopback")
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def iniciar_phoenix() -> bool:
@@ -69,12 +83,13 @@ def iniciar_phoenix() -> bool:
         from phoenix.otel import register
         _PHOENIX_PROVIDER = register(endpoint=endpoint, protocol="http/protobuf", project_name=projeto,
                                      batch=True, auto_instrument=False, verbose=False)
-        try:
-            from openinference.instrumentation.langchain import LangChainInstrumentor
-            LangChainInstrumentor().instrument(tracer_provider=_PHOENIX_PROVIDER)
-        except Exception as e:
-            _avisar_phoenix("langchain", f"Falha ao instrumentar LangChain ({type(e).__name__}); "
-                                         "os spans do Prisma continuarão ativos.")
+        if phoenix_conteudo_ativo():
+            try:
+                from openinference.instrumentation.langchain import LangChainInstrumentor
+                LangChainInstrumentor().instrument(tracer_provider=_PHOENIX_PROVIDER)
+            except Exception as e:
+                _avisar_phoenix("langchain", f"Falha ao instrumentar LangChain ({type(e).__name__}); "
+                                             "os spans do Prisma continuarão ativos.")
     except Exception as e:
         _avisar_phoenix("inicializacao", f"Phoenix local indisponível ({type(e).__name__}); "
                                            "o agente continuará sem tracing.")
@@ -102,7 +117,7 @@ def _adicionar_atributos(span_atual, atributos: dict | None) -> None:
 
 
 @contextmanager
-def span(nome: str, atributos: dict | None = None):
+def span(nome: str, atributos: dict | None = None, tipo: str | None = None):
     """Cria um span de negócio sem serializar argumentos/respostas automaticamente."""
     if not phoenix_ativo() or not iniciar_phoenix():
         yield None
@@ -110,6 +125,8 @@ def span(nome: str, atributos: dict | None = None):
     try:
         if not isinstance(nome, str) or not _LABEL.fullmatch(nome):
             raise ValueError("nome de span inválido")
+        if tipo is not None and tipo not in _OPENINFERENCE_KINDS:
+            raise ValueError("tipo OpenInference inválido")
         tracer = _PHOENIX_PROVIDER.get_tracer("prisma")
     except Exception as e:
         _avisar_phoenix("tracer", f"Falha ao criar tracer Phoenix ({type(e).__name__}); "
@@ -126,6 +143,8 @@ def span(nome: str, atributos: dict | None = None):
         return
     try:
         _adicionar_atributos(span_atual, atributos)
+        if tipo:
+            span_atual.set_attribute("openinference.span.kind", tipo)
     except Exception as e:
         _avisar_phoenix("atributos", f"Falha ao registrar atributos Phoenix ({type(e).__name__}); "
                                      "o span continuará sem atributos.")
@@ -144,6 +163,37 @@ def span(nome: str, atributos: dict | None = None):
         except Exception as e:
             _avisar_phoenix("detach", f"Falha ao encerrar span Phoenix ({type(e).__name__}); "
                                       "a resposta continuará sem interrupção.")
+
+
+def _serializar_conteudo(valor) -> str | None:
+    if valor is None:
+        return None
+    if hasattr(valor, "model_dump"):
+        valor = valor.model_dump()
+    if hasattr(valor, "content"):
+        valor = valor.content
+    return valor if isinstance(valor, str) else json.dumps(valor, ensure_ascii=False, default=str)
+
+
+def _definir_conteudo(span_atual, chave: str, valor) -> None:
+    if span_atual is None or not phoenix_conteudo_ativo():
+        return
+    try:
+        conteudo = _serializar_conteudo(valor)
+        if conteudo is not None:
+            span_atual.set_attribute(chave, conteudo)
+    except Exception as e:
+        _avisar_phoenix("conteudo", f"Falha ao registrar conteúdo de teste Phoenix ({type(e).__name__}).")
+
+
+def definir_input(span_atual, valor) -> None:
+    """Registra input de um span somente no modo explicitamente habilitado para testes sintéticos."""
+    _definir_conteudo(span_atual, "input.value", valor)
+
+
+def definir_output(span_atual, valor) -> None:
+    """Registra output de um span somente no modo explicitamente habilitado para testes sintéticos."""
+    _definir_conteudo(span_atual, "output.value", valor)
 
 
 def versao_prompt(texto: str) -> str:
@@ -173,7 +223,7 @@ def registrar_avaliacao(benchmark: str, casos: int, metricas: dict[str, int | fl
         if isinstance(nome, str) and _LABEL.fullmatch(nome) and isinstance(valor, (int, float)) and \
                 not isinstance(valor, bool):
             atributos[f"prisma.eval.{nome}"] = valor
-    with span("prisma.evaluation", atributos):
+    with span("prisma.evaluation", atributos, tipo="CHAIN"):
         pass
 
 
@@ -192,7 +242,7 @@ class Cronometro:
 
 
 def registrar_llm(componente: str, etapa: str, modelo: str, prompt: str, ms: int, mensagem=None,
-                  ok: bool = True, erro: str | None = None) -> None:
+                  ok: bool = True, erro: str | None = None, conteudo_entrada=None) -> None:
     entrada, saida = tokens(mensagem) if mensagem is not None else (None, None)
     registrar({"tipo": "llm", "componente": componente, "etapa": etapa, "modelo": modelo,
                "prompt_versao": versao_prompt(prompt), "ms": ms, "tokens_entrada": entrada,
@@ -213,8 +263,9 @@ def registrar_llm(componente: str, etapa: str, modelo: str, prompt: str, ms: int
         custo = _custo(entrada, saida)
         if custo is not None:
             atributos["prisma.llm.estimated_cost_usd"] = custo
-    with span("prisma.llm.call", atributos):
-        pass
+    with span("prisma.llm.call", atributos, tipo="LLM") as trace:
+        definir_input(trace, conteudo_entrada if conteudo_entrada is not None else prompt)
+        definir_output(trace, mensagem if mensagem is not None else ({"error": erro} if erro else None))
 
 
 # ------------------------------------------------------------------ resumo

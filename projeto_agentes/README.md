@@ -575,7 +575,7 @@ Um único `.env`, em `projeto_agentes/`, serve ao projeto inteiro: os agentes, o
 | `PRISMA_NOTA_MINIMA` | nota mínima para um trecho ir ao Gemini | `0.5` |
 | `PRISMA_LOG_PROMPTS` | `0` desliga o registro dos prompts | `1` |
 | `PRISMA_TELEMETRIA` | `0` desliga a telemetria (latência e tokens, sem conteúdo) | `1` |
-| `PRISMA_PHOENIX` | `1` envia traces ao Phoenix local (loopback only); tracing contém prompts e respostas | `0` |
+| `PRISMA_PHOENIX` | `1` envia traces operacionais ao Phoenix local; conteúdo só é capturado no benchmark sintético | `0` |
 | `PRISMA_PHOENIX_ENDPOINT`, `PRISMA_PHOENIX_PROJETO` | endpoint OTLP local e nome do projeto Phoenix | `http://127.0.0.1:6006/v1/traces`, `prisma` |
 | `PRISMA_PRECO_ENTRADA_1M`, `PRISMA_PRECO_SAIDA_1M` | preço do modelo do Gemini em US$ por 1 milhão de tokens, para o custo no `orquestrador custos` | vazios (mostra só tokens) |
 | `PRISMA_DIR` | pasta de dados (token, banco, índice, logs) | `~/.prisma` |
@@ -635,7 +635,7 @@ Detalhes em [`../docs/mlops.md`](../docs/mlops.md). Em resumo:
 
 A telemetria (`comum/telemetria.py`, em `~/.prisma/logs/telemetria.jsonl`) **nunca guarda a pergunta, a resposta ou dados financeiros**: só tempos, tokens, rota, destinos, guardião e o hash do prompt. Desligue com `PRISMA_TELEMETRIA=0`.
 
-**Phoenix local (opcional).** Instale as dependências do projeto, inicie `uvx arize-phoenix serve` e habilite `PRISMA_PHOENIX=1`. A interface fica em `http://localhost:6006`; o exporter recusa endpoints que não sejam loopback. OpenInference instrumenta LangChain; spans próprios registram solicitações, agentes e chamadas MCP. A instrumentação MCP automática está desabilitada para evitar erros de contexto assíncrono. Os traces podem conter prompts, respostas e dados financeiros: eles ficam na instância local do Phoenix, então proteja o acesso ao computador e defina retenção. O modo padrão continua sem tracing Phoenix. Veja [`docs/context.md`](docs/context.md) e [`../docs/mlops.md`](../docs/mlops.md).
+**Phoenix local (opcional).** Instale as dependências do projeto, inicie `uvx arize-phoenix serve` e habilite `PRISMA_PHOENIX=1`. A interface fica em `http://localhost:6006`; o exporter recusa endpoints que não sejam loopback. Conversas comuns enviam somente métricas/span attributes, sem conteúdo. O comando `./prisma.sh orquestrador avaliar-ponta-a-ponta` ativa captura de inputs/outputs somente para os casos e o banco sintéticos, e grava Dataset, Experiment e avaliadores por exemplo no projeto `prisma-avaliacao`. Em **Datasets & Experiments**, compare versões e scores e abra os traces da tarefa; os processos MCP têm traces independentes, não automaticamente correlacionados ao Experiment. `--sem-juiz` omite as seis avaliações semânticas com Gemini. A instrumentação MCP automática segue desabilitada para evitar erro de contexto assíncrono. Não defina `PRISMA_PHOENIX_CONTEUDO=1` durante conversas com dados reais. Veja [`docs/context.md`](docs/context.md) e [`../docs/mlops.md`](../docs/mlops.md).
 
 O arquivo `~/.prisma/logs/prompts.jsonl` é separado: quando `PRISMA_LOG_PROMPTS` está ativo, o Especialista pode gravar pergunta, resposta e dados incluídos no prompt. Desative-o para evitar esse registro local (`PRISMA_LOG_PROMPTS=0`); isso não desativa o tracing Phoenix, que pode capturar conteúdo e é controlado separadamente por `PRISMA_PHOENIX`.
 

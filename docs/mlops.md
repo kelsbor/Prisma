@@ -54,7 +54,7 @@ O CI não usa segredos nem internet além do `pip`: bancos descartáveis, embedd
 
 **Regra do grupo:** mudança de prompt, de modelo (`GEMINI_MODEL`) ou da base de conhecimento só entra se a avaliação correspondente não piorar. Anote o resultado no pull request.
 
-O benchmark ponta a ponta usa o cenário sintético da Ana, em um banco temporário que é apagado ao fim da execução. Mede acurácia da rota e dos destinos, sucesso dos agentes, cobertura de fatos conhecidos, presença das fontes/termos obrigatórios e latência. O juiz Gemini atribui notas de 1 a 5 para relevância, completude, fundamentação, especificidade, clareza e segurança; essas notas são diagnósticas, não um gabarito determinístico nem critério isolado de aprovação. Os testes de conceito verificam a fonte obrigatória; o juiz não substitui revisão humana da exatidão semântica das fontes. A opção `--sem-juiz` omite as chamadas adicionais. Nenhum dado financeiro real é lido pelo benchmark.
+O benchmark ponta a ponta usa o cenário sintético da Ana, em um banco temporário que é apagado ao fim da execução. Mede acurácia de rota/destinos, sucesso e latência por agente, cobertura de fatos/fontes, formato de citações, guardrail numérico e latência total. Com o juiz Gemini, também registra notas de 1 a 5 para relevância, completude, fundamentação, especificidade, clareza e segurança; são diagnósticas, não um gabarito determinístico nem critério isolado de aprovação. A opção `--sem-juiz` omite essas chamadas. Nenhum dado financeiro real é lido pelo benchmark.
 
 ## 5. Monitoramento de latência e custo
 
@@ -76,13 +76,27 @@ O resumo junta essa telemetria com as métricas que o agente-sql já grava em `a
 
 Ele mostra: perguntas, tempo total p50 e p95, tempo de cada etapa, rotas, quantas respostas o guardião descartou, chamadas ao Gemini por componente (com falhas, latência, tokens e versões do prompt) e o total de tokens. O **custo** aparece quando os preços do modelo estão no `.env` (`PRISMA_PRECO_ENTRADA_1M` e `PRISMA_PRECO_SAIDA_1M`, em US$ por 1 milhão de tokens, conforme a tabela de preços do Gemini). O Prisma não traz preços embutidos, para não mostrar um custo desatualizado.
 
-### Phoenix local e dashboards gráficos
+### Phoenix local: traces, datasets e experiments
 
-Instale as dependências do `projeto_agentes/`, inicie o servidor local com `uvx arize-phoenix serve` e defina `PRISMA_PHOENIX=1` no `.env`. A UI fica em `http://localhost:6006`. Opcionalmente, configure `PRISMA_PHOENIX_ENDPOINT` (loopback only; padrão `http://127.0.0.1:6006/v1/traces`) e `PRISMA_PHOENIX_PROJETO` (padrão `prisma`). O exporter recusa endereços externos. OpenInference instrumenta LangChain; spans próprios medem chamadas dos agentes e fronteiras MCP. A instrumentação MCP automática foi desabilitada para evitar erros de contexto assíncrono; os processos Python dos agentes inicializam seus spans.
+Instale as dependências do `projeto_agentes/`, inicie o Phoenix local e habilite o tracing:
 
-O tracing local captura conteúdo de inputs/outputs e evidências conforme a instrumentação LangChain/OpenInference. Isso é intencional para inspeção e avaliação completa, mas significa que traces podem conter dados financeiros pessoais; mantenha Phoenix local, restrinja acesso à UI/host e aplique retenção/limpeza adequadas. `PRISMA_PHOENIX=0` desliga o tracing; `PRISMA_TELEMETRIA=0` controla separadamente os arquivos locais de telemetria sem conteúdo. Falha ao inicializar/exportar traces não deve impedir as respostas.
+```bash
+uvx arize-phoenix serve
+# no .env: PRISMA_PHOENIX=1
+./prisma.sh orquestrador avaliar-ponta-a-ponta
+# alternativa mais barata, sem LLM-as-judge:
+./prisma.sh orquestrador avaliar-ponta-a-ponta --sem-juiz
+```
 
-A UI do Phoenix fornece visualização de traces/latência e workflow para datasets, experimentos e avaliação por código, LLM e revisão humana. A correção financeira real não é inferida automaticamente: comparar valores localmente às evidências SQL/BCB; usar exemplos sintéticos etiquetados para regressões semânticas e de citações. `numeric_grounding_rate` representa somente a proporção que passou pelo guardião numérico.
+A UI fica em `http://localhost:6006`. O endpoint OTLP aceita somente loopback; configure `PRISMA_PHOENIX_ENDPOINT` (padrão `http://127.0.0.1:6006/v1/traces`) e `PRISMA_PHOENIX_PROJETO` (padrão `prisma`) se necessário. O benchmark escolhe por padrão o projeto `prisma-avaliacao`, separado do projeto de tracing normal. A instrumentação MCP automática permanece desativada por causa do erro de contexto assíncrono; os processos Python exportam spans próprios. Falha na exportação não deve impedir a resposta.
+
+**Privacidade:** conversas comuns registram apenas spans e atributos operacionais, sem pergunta, resposta, prompts ou evidências. Somente `avaliar-ponta-a-ponta` liga a captura de conteúdo, restrita ao banco sintético temporário; o comando também registra inputs/outputs das chamadas ao Gemini. Não defina `PRISMA_PHOENIX_CONTEUDO=1` para conversas com dados reais. O benchmark usa um snapshot público do BCB, congelado em cache temporário. `PRISMA_TELEMETRIA=0` controla separadamente os arquivos locais sem conteúdo.
+
+O benchmark cria/reutiliza um Dataset com os exemplos, perguntas, referências esperadas e metadata. O nome inclui data e fingerprint dos casos/gabaritos; mudanças no conjunto criam outro Dataset. Cada execução cria um Experiment nomeado com a versão curta dos prompts, modelo e metadados. O CLI continua mostrando o relatório local e o identificador do Dataset/Experiment; `--json` permite guardar o resultado em JSON.
+
+Na UI, abra **Datasets & Experiments**, selecione `prisma-orquestrador-e2e-*` e consulte os Experiments associados. Compare execuções e versões de prompt pelos scores agregados; abra um exemplo para ver input, referência, output, avaliações e o trace da tarefa, incluindo spans de orquestração, chamadas dos agentes, LLM, guardrails e latência. Os avaliadores por exemplo incluem rota, destinos, sucesso/latência de cada agente, fatos, termos/fontes, citações e guardrail; com juiz ativado, há seis dimensões semânticas com justificativa. O comando separado `especialista avaliar` continua registrando hit@k/MRR agregados, não um Experiment por pergunta. As chamadas internas dos agentes MCP rodam em processos separados: seus traces vão para o mesmo projeto, mas não são automaticamente vinculados ao trace do Experiment. A UI cobre comparação e drill-down; para gráficos customizados não presentes na UI, use o JSON do CLI ou exporte os resultados para uma ferramenta local.
+
+Esses scores não provam, sozinhos, correção financeira ou qualidade das fontes. `numeric_grounding_rate` mede somente se os números avaliados passaram pelo guardião, o check de citação mede formato, e o juiz é variável. Revise falhas e referências por exemplo e complemente com validação humana.
 
 Para contexto do fluxo, guardrails e métricas candidatas por agente, consulte [`projeto_agentes/docs/context.md`](../projeto_agentes/docs/context.md).
 

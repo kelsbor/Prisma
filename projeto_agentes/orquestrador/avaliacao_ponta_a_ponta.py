@@ -73,7 +73,7 @@ def _brl(valor) -> str:
     return "R$ " + f"{quantizado:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def _referencias(banco: Path, hoje: date) -> dict[str, list[dict]]:
+def _referencias(banco: Path, hoje: date, taxa_rotativo_mes: float | None = None) -> dict[str, list[dict]]:
     mes_passado = (hoje.replace(day=1) - timedelta(days=1)).replace(day=1)
     mes_anterior = (mes_passado - timedelta(days=1)).replace(day=1)
     refs: dict[str, list[dict]] = {}
@@ -115,15 +115,43 @@ def _referencias(banco: Path, hoje: date) -> dict[str, list[dict]]:
         ]
         if juros:
             refs["economia"].append({"tipo": "brl", "valor": juros})
+    if taxa_rotativo_mes is not None:
+        juros_rotativo = min(round(1000 * ((1 + taxa_rotativo_mes / 100) ** 3 - 1), 2), 1000)
+        refs["simular_rotativo"] = [
+            {"tipo": "brl", "valor": 1000},
+            {"tipo": "brl", "valor": juros_rotativo},
+            {"tipo": "brl", "valor": 1000 + juros_rotativo},
+        ]
     return refs
+
+
+def _preparar_cache_bcb(pasta: Path) -> dict:
+    from indicadores import bcb
+
+    snapshot = bcb.ultimos(25477, 1)
+    if not snapshot.get("pontos"):
+        raise RuntimeError("o benchmark não conseguiu obter um snapshot da série do rotativo no Banco Central")
+    dados = {
+        "25477:1": {
+            "ts": time.time(),
+            "pontos": snapshot["pontos"],
+            "consultado_em": snapshot["consultado_em"],
+        }
+    }
+    cache = pasta / "indicadores" / "cache.json"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+    return snapshot["pontos"][-1]
 
 
 @contextmanager
 def _ambiente_sintetico(banco: Path):
-    variaveis = ("PRISMA_APP_DB", "ESPECIALISTA_URL", "INDICADORES_URL")
+    cache_indicadores = banco.parent / "dados" / "indicadores" / "cache.json"
+    variaveis = ("PRISMA_APP_DB", "PRISMA_INDICADORES_CACHE", "ESPECIALISTA_URL", "INDICADORES_URL")
     anteriores = {chave: os.environ.get(chave) for chave in variaveis}
     os.environ["PRISMA_APP_DB"] = str(banco)
-    for chave in variaveis[1:]:
+    os.environ["PRISMA_INDICADORES_CACHE"] = str(cache_indicadores)
+    for chave in variaveis[2:]:
         os.environ.pop(chave, None)
     try:
         yield
@@ -178,10 +206,10 @@ Justifique brevemente as notas em português. A referência contém apenas dados
         resultado = await modelo.ainvoke(prompt)
     except Exception as e:
         telemetria.registrar_llm("orquestrador", "avaliar_resposta", nome_modelo, PROMPT_JUIZ,
-                                 inicio.ms(), ok=False, erro=type(e).__name__)
+                                 inicio.ms(), ok=False, erro=type(e).__name__, conteudo_entrada=prompt)
         raise
     telemetria.registrar_llm("orquestrador", "avaliar_resposta", nome_modelo, PROMPT_JUIZ,
-                             inicio.ms(), resultado)
+                             inicio.ms(), resultado, conteudo_entrada=prompt)
     return NotaConteudo.model_validate(resultado)
 
 
@@ -190,6 +218,67 @@ def _percentil(valores: list[int], q: float) -> int | None:
         return None
     ordenados = sorted(valores)
     return ordenados[min(len(ordenados) - 1, round(q * (len(ordenados) - 1)))]
+
+
+def _agregar(linhas: list[dict], hoje: date) -> dict:
+    total = len(linhas) or 1
+    total_fatos = sum(li["fatos_esperados"] for li in linhas)
+    soma_fatos = sum(li["fatos_encontrados"] for li in linhas)
+    total_termos = sum(li["termos_esperados"] for li in linhas)
+    soma_termos = sum(li["termos_encontrados"] for li in linhas)
+    total_guardrails = sum(li["guardrails_conferidos"] for li in linhas)
+    descartados = sum(li["guardrails_descartados"] for li in linhas)
+    juiz_linhas = [li["juiz"] for li in linhas if li["juiz"]]
+    dimensoes = ("relevancia", "completude", "fundamentacao", "especificidade", "clareza", "seguranca")
+    juiz_resumo = {
+        nome: round(sum(j[nome] for j in juiz_linhas if isinstance(j.get(nome), (int, float))) /
+                    sum(isinstance(j.get(nome), (int, float)) for j in juiz_linhas), 2)
+        if any(isinstance(j.get(nome), (int, float)) for j in juiz_linhas) else None
+        for nome in dimensoes
+    }
+    resultado = {
+        "benchmark": "prisma-orquestrador-ponta-a-ponta-v1",
+        "data": hoje.isoformat(),
+        "casos": len(linhas),
+        "acuracia_rota": round(sum(li["rota_ok"] for li in linhas) / total, 3),
+        "acuracia_destinos": round(sum(li["destinos_ok"] for li in linhas) / total, 3),
+        "sucesso_agentes": round(sum(li["agentes_ok"] for li in linhas) / total, 3),
+        "cobertura_fatos": round(soma_fatos / total_fatos, 3) if total_fatos else None,
+        "fatos_encontrados": soma_fatos,
+        "fatos_esperados": total_fatos,
+        "cobertura_termos_fontes": round(soma_termos / total_termos, 3) if total_termos else None,
+        "termos_encontrados": soma_termos,
+        "termos_esperados": total_termos,
+        "guardrails_conferidos": total_guardrails,
+        "guardrails_descartados": descartados,
+        "numeric_grounding_rate": (round((total_guardrails - descartados) / total_guardrails, 3)
+                                   if total_guardrails else None),
+        "latencia_p50_ms": _percentil([li["latencia_ms"] for li in linhas], 0.5),
+        "latencia_p95_ms": _percentil([li["latencia_ms"] for li in linhas], 0.95),
+        "juiz_media_1a5": juiz_resumo,
+        "juiz_casos": len(juiz_linhas),
+        "linhas": linhas,
+    }
+    resultado["aceito"] = all(li["rota_ok"] and li["destinos_ok"] and li["agentes_ok"]
+                              and not li["fatos_faltando"] and not li["termos_faltando"] and not li["erro"]
+                              for li in linhas)
+    metricas = {
+        "routing_accuracy": resultado["acuracia_rota"],
+        "destination_accuracy": resultado["acuracia_destinos"],
+        "agent_success_rate": resultado["sucesso_agentes"],
+        "latency_p50_ms": resultado["latencia_p50_ms"] or 0,
+        "latency_p95_ms": resultado["latencia_p95_ms"] or 0,
+    }
+    if resultado["cobertura_fatos"] is not None:
+        metricas["fact_coverage"] = resultado["cobertura_fatos"]
+    if resultado["cobertura_termos_fontes"] is not None:
+        metricas["required_terms_coverage"] = resultado["cobertura_termos_fontes"]
+    if resultado["numeric_grounding_rate"] is not None:
+        metricas["numeric_grounding_rate"] = resultado["numeric_grounding_rate"]
+    metricas["guardrail_discards"] = descartados
+    metricas.update({f"judge_{k}": v for k, v in juiz_resumo.items() if v is not None})
+    telemetria.registrar_avaliacao("orquestrador_ponta_a_ponta", len(linhas), metricas)
+    return resultado
 
 
 async def _executar(casos, referencias, hoje, juiz_llm: bool) -> dict:
@@ -208,7 +297,7 @@ async def _executar(casos, referencias, hoje, juiz_llm: bool) -> dict:
         conversa_id = conversas.setdefault(conversa, uuid.uuid4().hex) if conversa else uuid.uuid4().hex
         inicio = time.perf_counter()
         try:
-            resultado = await orquestrador.perguntar(caso["pergunta"], conversa_id, hoje)
+            resultado = await orquestrador.perguntar(caso["pergunta"], conversa_id, hoje, caso_id=caso["id"])
             erro = None
         except Exception as e:
             resultado = {"resposta": "", "rota": "erro", "destinos": [], "agentes": []}
@@ -252,63 +341,7 @@ async def _executar(casos, referencias, hoje, juiz_llm: bool) -> dict:
             "resposta": resposta,
         })
 
-    total = len(linhas) or 1
-    total_fatos = sum(li["fatos_esperados"] for li in linhas)
-    soma_fatos = sum(li["fatos_encontrados"] for li in linhas)
-    total_termos = sum(li["termos_esperados"] for li in linhas)
-    soma_termos = sum(li["termos_encontrados"] for li in linhas)
-    total_guardrails = sum(li["guardrails_conferidos"] for li in linhas)
-    descartados = sum(li["guardrails_descartados"] for li in linhas)
-    juiz_linhas = [li["juiz"] for li in linhas if li["juiz"]]
-    dimensoes = ("relevancia", "completude", "fundamentacao", "especificidade", "clareza", "seguranca")
-    juiz_resumo = {
-        nome: round(sum(j[nome] for j in juiz_linhas) / len(juiz_linhas), 2) if juiz_linhas else None
-        for nome in dimensoes
-    }
-    resultado = {
-        "benchmark": "prisma-orquestrador-ponta-a-ponta-v1",
-        "data": hoje.isoformat(),
-        "casos": len(linhas),
-        "acuracia_rota": round(sum(li["rota_ok"] for li in linhas) / total, 3),
-        "acuracia_destinos": round(sum(li["destinos_ok"] for li in linhas) / total, 3),
-        "sucesso_agentes": round(sum(li["agentes_ok"] for li in linhas) / total, 3),
-        "cobertura_fatos": round(soma_fatos / total_fatos, 3) if total_fatos else None,
-        "fatos_encontrados": soma_fatos,
-        "fatos_esperados": total_fatos,
-        "cobertura_termos_fontes": round(soma_termos / total_termos, 3) if total_termos else None,
-        "termos_encontrados": soma_termos,
-        "termos_esperados": total_termos,
-        "guardrails_conferidos": total_guardrails,
-        "guardrails_descartados": descartados,
-        "numeric_grounding_rate": (round((total_guardrails - descartados) / total_guardrails, 3)
-                                   if total_guardrails else None),
-        "latencia_p50_ms": _percentil([li["latencia_ms"] for li in linhas], 0.5),
-        "latencia_p95_ms": _percentil([li["latencia_ms"] for li in linhas], 0.95),
-        "juiz_media_1a5": juiz_resumo,
-        "juiz_casos": len(juiz_linhas),
-        "linhas": linhas,
-    }
-    objetivo_ok = all(li["rota_ok"] and li["destinos_ok"] and li["agentes_ok"]
-                      and not li["fatos_faltando"] and not li["termos_faltando"] and not li["erro"]
-                      for li in linhas)
-    resultado["aceito"] = objetivo_ok
-    metricas = {
-        "routing_accuracy": resultado["acuracia_rota"],
-        "destination_accuracy": resultado["acuracia_destinos"],
-        "agent_success_rate": resultado["sucesso_agentes"],
-        "latency_p50_ms": resultado["latencia_p50_ms"] or 0,
-        "latency_p95_ms": resultado["latencia_p95_ms"] or 0,
-    }
-    if resultado["cobertura_fatos"] is not None:
-        metricas["fact_coverage"] = resultado["cobertura_fatos"]
-    if resultado["cobertura_termos_fontes"] is not None:
-        metricas["required_terms_coverage"] = resultado["cobertura_termos_fontes"]
-    if resultado["numeric_grounding_rate"] is not None:
-        metricas["numeric_grounding_rate"] = resultado["numeric_grounding_rate"]
-    metricas["guardrail_discards"] = descartados
-    metricas.update({f"judge_{k}": v for k, v in juiz_resumo.items() if v is not None})
-    telemetria.registrar_avaliacao("orquestrador_ponta_a_ponta", len(linhas), metricas)
-    return resultado
+    return _agregar(linhas, hoje)
 
 
 def avaliar(juiz_llm: bool = True, casos: list[dict] | None = None, hoje: date | None = None) -> dict:
@@ -326,8 +359,12 @@ def avaliar(juiz_llm: bool = True, casos: list[dict] | None = None, hoje: date |
 
     with tempfile.TemporaryDirectory(prefix="prisma-avaliacao-") as pasta:
         banco = demo.gerar(Path(pasta) / "prisma.db", hoje)
-        referencias = _referencias(banco, hoje)
+        indicador = _preparar_cache_bcb(Path(pasta) / "dados")
+        referencias = _referencias(banco, hoje, indicador["valor"])
         with _ambiente_sintetico(banco):
+            if telemetria.phoenix_ativo():
+                from orquestrador.phoenix_dataset import executar
+                return executar(casos, referencias, hoje, juiz_llm)
             return asyncio.run(_executar(casos, referencias, hoje, juiz_llm))
 
 

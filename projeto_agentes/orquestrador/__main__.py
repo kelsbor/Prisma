@@ -1,12 +1,11 @@
 import argparse
 import asyncio
 import json
+import os
 import sys
 import uuid
 
 from comum import telemetria
-
-telemetria.iniciar_phoenix()
 
 ap = argparse.ArgumentParser(prog="python -m orquestrador",
                              description="Prisma · Orquestrador (LangGraph): um ponto de entrada para todos os agentes")
@@ -27,6 +26,13 @@ cu = sub.add_parser("custos", help="latência, tokens e custo do Gemini registra
 cu.add_argument("--dias", type=int, help="só os últimos N dias")
 cu.add_argument("--json", action="store_true")
 args = ap.parse_args()
+
+if args.comando == "avaliar-ponta-a-ponta":
+    os.environ["PRISMA_PHOENIX_CONTEUDO"] = "1"
+    os.environ.setdefault("PRISMA_PHOENIX_PROJETO", "prisma-avaliacao")
+else:
+    os.environ.pop("PRISMA_PHOENIX_CONTEUDO", None)
+telemetria.iniciar_phoenix()
 
 
 def mostrar(r: dict, completo: bool) -> None:

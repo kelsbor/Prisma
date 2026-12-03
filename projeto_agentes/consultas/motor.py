@@ -122,12 +122,14 @@ def _modelos():
 
 
 def perguntar(pergunta: str, gerador=None, redator=None, hoje: date | None = None) -> dict:
-    with telemetria.span("prisma.sql_agent.request") as trace:
+    with telemetria.span("prisma.sql_agent.request", tipo="AGENT") as trace:
+        telemetria.definir_input(trace, pergunta)
         resultado = _perguntar(pergunta, gerador, redator, hoje)
         if trace:
             trace.set_attribute("prisma.sql_agent.status", resultado.get("status", "unknown"))
             trace.set_attribute("prisma.sql_agent.rows", resultado.get("total_linhas", 0))
             trace.set_attribute("prisma.sql_agent.truncated", resultado.get("truncado", False))
+        telemetria.definir_output(trace, resultado)
         return resultado
 
 

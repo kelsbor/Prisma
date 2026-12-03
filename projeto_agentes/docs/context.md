@@ -55,7 +55,7 @@ Não confundir taxa de resposta com precisão. O guardião atual sustenta soment
 
 ## Observabilidade escolhida: Arize Phoenix local
 
-Phoenix é opt-in e self-hosted: `uvx arize-phoenix serve` inicia a UI em `http://localhost:6006`; `PRISMA_PHOENIX=1` habilita tracing. O exporter envia OTLP/HTTP para `http://127.0.0.1:6006/v1/traces` e aceita somente `localhost`, `127.0.0.1` ou `::1`; sem a variável, Phoenix não é inicializado. OpenInference instrumenta LangChain; spans de negócio acompanham solicitações, chamadas dos agentes, RAG, SQL, indicadores, guardrails e fronteiras MCP. A instrumentação MCP automática foi desabilitada para evitar erros de contexto assíncrono. As avaliações de roteamento e RAG registram apenas os scores agregados.
+Phoenix é opt-in e self-hosted: `uvx arize-phoenix serve` inicia a UI em `http://localhost:6006`; `PRISMA_PHOENIX=1` habilita tracing. O exporter envia OTLP/HTTP para `http://127.0.0.1:6006/v1/traces` e aceita somente loopback. Conversas comuns exportam spans e atributos operacionais, sem texto. O comando `orquestrador avaliar-ponta-a-ponta` habilita OpenInference de LangChain e input/output nos spans, usando apenas casos e banco sintéticos; por padrão cria dados no projeto `prisma-avaliacao`. A instrumentação MCP automática foi desabilitada para evitar erros de contexto assíncrono. O benchmark é Dataset/Experiment com scores por exemplo; a avaliação de retrieval `especialista avaliar` ainda registra hit@k/MRR apenas como scores agregados.
 
 ### Métricas prioritárias
 
@@ -70,7 +70,7 @@ Phoenix é opt-in e self-hosted: `uvx arize-phoenix serve` inicia a UI em `http:
 
 ### Privacidade e operação
 
-Phoenix captura inputs/outputs conforme as instrumentações automáticas; traces podem conter perguntas, respostas, evidências SQL, textos RAG e dados financeiros. Embora o endpoint seja limitado a loopback, mantenha a UI protegida no computador local, defina retenção e limpe os traces quando apropriado. A telemetria JSONL local continua sem conteúdo e pode ser desligada separadamente com `PRISMA_TELEMETRIA=0`. Falhas de inicialização ou criação de spans devem ser fail-open: nunca impedir uma resposta.
+Somente a execução do benchmark ponta a ponta captura inputs/outputs; ela usa uma base sintética temporária e um snapshot público do BCB. Conversas normais não exportam conteúdo. Não habilite `PRISMA_PHOENIX_CONTEUDO=1` em interações com dados reais. Mantenha Phoenix local, defina retenção e limpe traces/datasets quando apropriado. A telemetria JSONL local continua sem conteúdo e pode ser desligada separadamente com `PRISMA_TELEMETRIA=0`. Falhas de inicialização ou criação de spans devem ser fail-open: nunca impedir uma resposta.
 
 Pontos de entrada instrumentados: `orquestrador`, `especialista`, `indicadores` e `consultas`. O agente-sql é um processo irmão; sua instrumentação de servidor pode ser habilitada separadamente se for necessário correlacionar os spans internos, enquanto o cliente MCP do orquestrador mede a chamada.
 
