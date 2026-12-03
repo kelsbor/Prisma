@@ -128,7 +128,8 @@ def _de_indicadores(acao: str, r: dict) -> Resultado:
         return Resultado("indicadores", False, r["erro"])
     if acao == "juros_do_credito":
         texto = "\n".join(r.get("resumo", [])) or "Sem dados do Banco Central agora."
-    elif acao == "simular_custo":
+    elif acao in ("simular_custo", "simular_rendimento", "simular_aporte_mensal",
+                  "simular_financiamento", "simular_amortizacao"):
         texto = f"{r['texto']} {r.get('observacao', '')}".strip()
     elif acao == "historico":
         pontos = ", ".join(f"{p['referencia']}: {p['valor']:.2f}".replace(".", ",") for p in r.get("pontos", []))
@@ -164,9 +165,26 @@ async def consultar(destino: str, pergunta: str, pedido_indicadores: dict | None
                 "historico": {"nome": pedido.get("nome") or "selic", "n": pedido.get("meses") or 12},
                 "simular_custo": {"valor": pedido.get("valor"), "modalidade": pedido.get("modalidade"),
                                   "meses": pedido.get("meses") or 3},
+                "simular_rendimento": {"valor": pedido.get("valor"), "meses": pedido.get("meses")},
+                "simular_aporte_mensal": {"meta": pedido.get("meta"), "meses": pedido.get("meses"),
+                                          "saldo_inicial": pedido.get("saldo_inicial") or 0},
+                "simular_financiamento": {"valor": pedido.get("valor"), "meses": pedido.get("meses")},
+                "simular_amortizacao": {
+                    "saldo_devedor": pedido.get("saldo_devedor"),
+                    "meses_restantes": pedido.get("meses_restantes"),
+                    "amortizacao_extra_mensal": pedido.get("amortizacao_extra_mensal"),
+                },
             }[acao]
             if acao == "simular_custo" and (not argumentos["valor"] or not argumentos["modalidade"]):
                 acao, argumentos = "juros_do_credito", {}  # faltou valor ou modalidade: mostra as taxas
+            parametros_obrigatorios = {
+                "simular_rendimento": ("valor", "meses"),
+                "simular_aporte_mensal": ("meta", "meses"),
+                "simular_financiamento": ("valor", "meses"),
+                "simular_amortizacao": ("saldo_devedor", "meses_restantes", "amortizacao_extra_mensal"),
+            }.get(acao, ())
+            if any(argumentos.get(parametro) is None for parametro in parametros_obrigatorios):
+                return Resultado("indicadores", False, "Faltam dados para realizar essa simulação.")
             r = await asyncio.wait_for(_chamar("indicadores", acao, argumentos), TIMEOUT_AGENTE_S)
             return _de_indicadores(acao, r)
         return Resultado(destino, False, f"Destino desconhecido: {destino}")
