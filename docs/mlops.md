@@ -26,6 +26,7 @@ mudança no código, prompt, modelo ou base
    │
    └─ operação (o tempo todo):
          ./prisma.sh orquestrador custos           latência p50/p95 por etapa, tokens, custo, guardião
+         ./prisma.sh orquestrador avaliar-ponta-a-ponta  qualidade das respostas com dados fictícios
          ./prisma.sh especialista prompts          o prompt exato enviado ao Gemini (auditoria)
 ```
 
@@ -49,8 +50,11 @@ O CI não usa segredos nem internet além do `pip`: bancos descartáveis, embedd
 | Busca do Especialista | material certo no 1º trecho e entre os 4; MRR; nota mínima sugerida | 22 (`especialista/perguntas_teste.jsonl`) | modo `lexico`: 67% / 83%, MRR 0,74 | `./prisma.sh especialista avaliar` |
 | SQL do agente-sql | todos os fatos esperados na resposta, com gabarito gerado por SQL | 44 (`agente-sql/benchmark/casos.jsonl`) | 37/44 (84%) | `python avaliar.py --hoje 2026-11-25` |
 | Guardião (em produção) | respostas com número não fundamentado, descartadas | toda pergunta | em `orquestrador custos` | automático |
+| Orquestrador ponta a ponta | rota/destinos, agentes, fatos, fontes e juiz de relevância/utilidade | 9 tarefas em banco fictício | a medir em cada execução | `./prisma.sh orquestrador avaliar-ponta-a-ponta` |
 
 **Regra do grupo:** mudança de prompt, de modelo (`GEMINI_MODEL`) ou da base de conhecimento só entra se a avaliação correspondente não piorar. Anote o resultado no pull request.
+
+O benchmark ponta a ponta usa o cenário sintético da Ana, em um banco temporário que é apagado ao fim da execução. Mede acurácia da rota e dos destinos, sucesso dos agentes, cobertura de fatos conhecidos, presença das fontes/termos obrigatórios e latência. O juiz Gemini atribui notas de 1 a 5 para relevância, completude, fundamentação, especificidade, clareza e segurança; essas notas são diagnósticas, não um gabarito determinístico nem critério isolado de aprovação. Os testes de conceito verificam a fonte obrigatória; o juiz não substitui revisão humana da exatidão semântica das fontes. A opção `--sem-juiz` omite as chamadas adicionais. Nenhum dado financeiro real é lido pelo benchmark.
 
 ## 5. Monitoramento de latência e custo
 
@@ -72,12 +76,23 @@ O resumo junta essa telemetria com as métricas que o agente-sql já grava em `a
 
 Ele mostra: perguntas, tempo total p50 e p95, tempo de cada etapa, rotas, quantas respostas o guardião descartou, chamadas ao Gemini por componente (com falhas, latência, tokens e versões do prompt) e o total de tokens. O **custo** aparece quando os preços do modelo estão no `.env` (`PRISMA_PRECO_ENTRADA_1M` e `PRISMA_PRECO_SAIDA_1M`, em US$ por 1 milhão de tokens, conforme a tabela de preços do Gemini). O Prisma não traz preços embutidos, para não mostrar um custo desatualizado.
 
+### Phoenix local e dashboards gráficos
+
+Instale as dependências do `projeto_agentes/`, inicie o servidor local com `uvx arize-phoenix serve` e defina `PRISMA_PHOENIX=1` no `.env`. A UI fica em `http://localhost:6006`. Opcionalmente, configure `PRISMA_PHOENIX_ENDPOINT` (loopback only; padrão `http://127.0.0.1:6006/v1/traces`) e `PRISMA_PHOENIX_PROJETO` (padrão `prisma`). O exporter recusa endereços externos. OpenInference instrumenta LangChain; spans próprios medem chamadas dos agentes e fronteiras MCP. A instrumentação MCP automática foi desabilitada para evitar erros de contexto assíncrono; os processos Python dos agentes inicializam seus spans.
+
+O tracing local captura conteúdo de inputs/outputs e evidências conforme a instrumentação LangChain/OpenInference. Isso é intencional para inspeção e avaliação completa, mas significa que traces podem conter dados financeiros pessoais; mantenha Phoenix local, restrinja acesso à UI/host e aplique retenção/limpeza adequadas. `PRISMA_PHOENIX=0` desliga o tracing; `PRISMA_TELEMETRIA=0` controla separadamente os arquivos locais de telemetria sem conteúdo. Falha ao inicializar/exportar traces não deve impedir as respostas.
+
+A UI do Phoenix fornece visualização de traces/latência e workflow para datasets, experimentos e avaliação por código, LLM e revisão humana. A correção financeira real não é inferida automaticamente: comparar valores localmente às evidências SQL/BCB; usar exemplos sintéticos etiquetados para regressões semânticas e de citações. `numeric_grounding_rate` representa somente a proporção que passou pelo guardião numérico.
+
+Para contexto do fluxo, guardrails e métricas candidatas por agente, consulte [`projeto_agentes/docs/context.md`](../projeto_agentes/docs/context.md).
+
 ### Como ler
 
 - **Etapa mais lenta:** normalmente o Especialista (busca e redação) ou o agente-sql (duas chamadas ao Gemini). É onde vale otimizar.
 - **Falhas do Gemini:** subindo, indicam cota esgotada ou instabilidade; o orquestrador já tenta 2 vezes e tem respostas de reserva.
 - **Guardião descartando muito:** o prompt de algum agente está deixando o modelo reescrever números (foi assim que encontramos o problema do formato "R$ 2,227.60").
 - **Custo por pergunta:** multiplicado pelo número esperado de perguntas por mês, dá o custo de operação (veja a seção 7).
+- **Correção financeira:** a proporção de `numeric_grounding_rate` mede números sustentados pelas evidências; use benchmarks e revisão para avaliar intenção, citações e correção semântica.
 
 ## 6. Versionamento
 
@@ -107,3 +122,4 @@ Benefício esperado: a pessoa entende para onde vai o dinheiro e quanto uma dív
 - Avaliação de ponta a ponta do orquestrador com respostas (não só o roteamento).
 - Alerta automático quando a latência p95 ou as falhas passarem de um limite.
 - Medir a busca do Especialista nos modos `local` e `gemini`.
+- Definir se a UI local do Phoenix atende aos limites operacionais desejados ou se é necessário um mecanismo de alerta separado.

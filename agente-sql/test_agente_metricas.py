@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sqlite3
 from contextlib import closing
 import sys
@@ -44,6 +45,46 @@ class RespostaHttp:
 
 
 class AgenteMetricasTest(unittest.TestCase):
+    def test_banco_compartilhado_do_env_prevalece_sobre_config_json(self):
+        from configuracao import carregar
+
+        with tempfile.TemporaryDirectory() as pasta:
+            pasta_temporaria = Path(pasta)
+            (pasta_temporaria / "config.json").write_text(
+                json.dumps({"gemini_api_key": "chave-legada", "banco": "prisma.db"}),
+                encoding="utf-8",
+            )
+            banco_compartilhado = pasta_temporaria / "app" / "prisma.db"
+            env_file = pasta_temporaria / ".env"
+            env_file.write_text(f"PRISMA_APP_DB={banco_compartilhado}\nGOOGLE_API_KEY=chave-do-env\n",
+                                encoding="utf-8")
+            with (
+                patch("configuracao.PASTA", pasta_temporaria),
+                patch.dict(os.environ, {"PRISMA_ENV_FILE": str(env_file)}, clear=False),
+                patch.dict(os.environ, {"PRISMA_APP_DB": ""}, clear=False),
+            ):
+                config = carregar()
+
+            self.assertEqual(config["banco"], str(banco_compartilhado))
+            self.assertEqual(config["gemini_api_key"], "chave-do-env")
+
+    def test_banco_padrao_externo_prevalece_sobre_banco_legado(self):
+        from configuracao import carregar
+
+        with tempfile.TemporaryDirectory() as pasta:
+            pasta_temporaria = Path(pasta)
+            (pasta_temporaria / "config.json").write_text(json.dumps({"banco": "prisma.db"}), encoding="utf-8")
+            env_file = pasta_temporaria / ".env"
+            env_file.write_text("", encoding="utf-8")
+            home = pasta_temporaria / "home"
+            with (
+                patch("configuracao.PASTA", pasta_temporaria),
+                patch("configuracao.Path.home", return_value=home),
+                patch.dict(os.environ, {"PRISMA_ENV_FILE": str(env_file)}, clear=True),
+            ):
+                config = carregar()
+
+            self.assertEqual(config["banco"], str(home / ".prisma" / "app" / "prisma.db"))
     def test_fluxo_completo_grava_latencias_e_estado_sql(self):
         with tempfile.TemporaryDirectory() as pasta:
             pasta_temporaria = Path(pasta)

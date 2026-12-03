@@ -4,6 +4,7 @@ from datetime import date
 
 from indicadores import bcb
 from indicadores.series import SERIES, url_da_serie
+from comum import telemetria
 
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 TETO_ROTATIVO = 1.0      # Lei 14.690/2023: juros e encargos do rotativo limitados a 100% do valor original
@@ -23,6 +24,15 @@ def _referencia(nome: str, data_iso: str) -> str:
 
 
 def indicador(nome: str) -> dict:
+    with telemetria.span("prisma.indicators.lookup", {"prisma.indicator.name": nome}) as trace:
+        resultado = _indicador(nome)
+        if trace:
+            trace.set_attribute("prisma.indicator.origin", resultado["origem"].replace(" ", "_"))
+            trace.set_attribute("prisma.indicator.stale", "aviso" in resultado)
+        return resultado
+
+
+def _indicador(nome: str) -> dict:
     if nome not in SERIES:
         raise ValueError(f"Indicador desconhecido: {nome}. Opções: {', '.join(SERIES)}")
     s = SERIES[nome]
@@ -75,6 +85,15 @@ def juros_do_credito() -> dict:
 
 def simular(valor: float, modalidade: str, meses: int) -> dict:
     """Quanto custaria deixar `valor` numa modalidade por `meses`, com a taxa média do mercado."""
+    with telemetria.span("prisma.indicators.simulation", {"prisma.indicator.modality": modalidade,
+                                                           "prisma.indicator.months": meses}) as trace:
+        resultado = _simular(valor, modalidade, meses)
+        if trace:
+            trace.set_attribute("prisma.indicator.rotativo_cap_applied", resultado["teto_aplicado"])
+        return resultado
+
+
+def _simular(valor: float, modalidade: str, meses: int) -> dict:
     if modalidade not in ("rotativo", "cheque_especial", "credito_pessoal"):
         raise ValueError("modalidade deve ser rotativo, cheque_especial ou credito_pessoal")
     if valor <= 0 or not 1 <= meses <= 60:
@@ -104,6 +123,16 @@ def simular(valor: float, modalidade: str, meses: int) -> dict:
 
 
 def historico(nome: str, n: int = 12) -> dict:
+    with telemetria.span("prisma.indicators.history", {"prisma.indicator.name": nome,
+                                                       "prisma.indicator.months": n}) as trace:
+        resultado = _historico(nome, n)
+        if trace:
+            trace.set_attribute("prisma.indicator.origin", resultado["origem"].replace(" ", "_"))
+            trace.set_attribute("prisma.indicator.points", len(resultado["pontos"]))
+        return resultado
+
+
+def _historico(nome: str, n: int = 12) -> dict:
     if nome not in SERIES:
         raise ValueError(f"Indicador desconhecido: {nome}. Opções: {', '.join(SERIES)}")
     s = SERIES[nome]
