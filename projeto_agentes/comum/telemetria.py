@@ -16,12 +16,21 @@ PRISMA_PRECO_SAIDA_1M, em US$ por 1 milhão de tokens, conforme a tabela de pre�
 import hashlib
 import json
 import os
+import re
 import sqlite3
+import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from comum.config import DATA_DIR, RAIZ
+from comum.config import DATA_DIR, RAIZ, log
+
+_LABEL = re.compile(r"[a-zA-Z0-9_.-]{1,64}\Z")
+_PHOENIX_PROVIDER = None
+_PHOENIX_TENTADO = False
+_PHOENIX_AVISOS: set[str] = set()
 
 
 def arquivo() -> Path:
@@ -30,6 +39,111 @@ def arquivo() -> Path:
 
 def ativa() -> bool:
     return (os.getenv("PRISMA_TELEMETRIA") or "1") != "0"
+
+
+def phoenix_ativo() -> bool:
+    return (os.getenv("PRISMA_PHOENIX") or "").lower() in {"1", "true", "yes", "on"}
+
+
+def iniciar_phoenix() -> bool:
+    """Configura o exporter apenas para um Phoenix local; tracing pode conter prompts e respostas."""
+    global _PHOENIX_PROVIDER, _PHOENIX_TENTADO
+    if not phoenix_ativo():
+        return False
+    if _PHOENIX_TENTADO:
+        return _PHOENIX_PROVIDER is not None
+    _PHOENIX_TENTADO = True
+    endpoint = os.getenv("PRISMA_PHOENIX_ENDPOINT") or "http://127.0.0.1:6006/v1/traces"
+    try:
+        parsed = urlsplit(endpoint)
+        if (parsed.scheme not in {"http", "https"} or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+            raise ValueError("o endpoint OTLP precisa apontar para loopback")
+        if parsed.path in {"", "/"}:
+            endpoint = endpoint.rstrip("/") + "/v1/traces"
+        elif parsed.path.rstrip("/") != "/v1/traces":
+            raise ValueError("o caminho do endpoint Phoenix deve ser /v1/traces")
+        projeto = os.getenv("PRISMA_PHOENIX_PROJETO") or "prisma"
+        os.environ["PHOENIX_COLLECTOR_ENDPOINT"] = endpoint
+        os.environ["PHOENIX_PROJECT_NAME"] = projeto
+        from phoenix.otel import register
+        _PHOENIX_PROVIDER = register(endpoint=endpoint, protocol="http/protobuf", project_name=projeto,
+                                     batch=True, auto_instrument=False, verbose=False)
+        try:
+            from openinference.instrumentation.langchain import LangChainInstrumentor
+            LangChainInstrumentor().instrument(tracer_provider=_PHOENIX_PROVIDER)
+        except Exception as e:
+            _avisar_phoenix("langchain", f"Falha ao instrumentar LangChain ({type(e).__name__}); "
+                                         "os spans do Prisma continuarão ativos.")
+    except Exception as e:
+        _avisar_phoenix("inicializacao", f"Phoenix local indisponível ({type(e).__name__}); "
+                                           "o agente continuará sem tracing.")
+    return _PHOENIX_PROVIDER is not None
+
+
+def _avisar_phoenix(chave: str, mensagem: str) -> None:
+    if chave not in _PHOENIX_AVISOS:
+        _PHOENIX_AVISOS.add(chave)
+        log("telemetria", mensagem)
+
+
+def _adicionar_atributos(span_atual, atributos: dict | None) -> None:
+    if not atributos:
+        return
+    for chave, valor in atributos.items():
+        if not isinstance(chave, str) or not _LABEL.fullmatch(chave):
+            continue
+        if isinstance(valor, (str, bool, int, float)):
+            if isinstance(valor, str) and not _LABEL.fullmatch(valor):
+                continue
+            span_atual.set_attribute(chave, valor)
+        elif isinstance(valor, (list, tuple)) and all(isinstance(v, str) and _LABEL.fullmatch(v) for v in valor):
+            span_atual.set_attribute(chave, list(valor))
+
+
+@contextmanager
+def span(nome: str, atributos: dict | None = None):
+    """Cria um span de negócio sem serializar argumentos/respostas automaticamente."""
+    if not phoenix_ativo() or not iniciar_phoenix():
+        yield None
+        return
+    try:
+        if not isinstance(nome, str) or not _LABEL.fullmatch(nome):
+            raise ValueError("nome de span inválido")
+        tracer = _PHOENIX_PROVIDER.get_tracer("prisma")
+    except Exception as e:
+        _avisar_phoenix("tracer", f"Falha ao criar tracer Phoenix ({type(e).__name__}); "
+                                  "o agente continuará sem tracing.")
+        yield None
+        return
+    try:
+        contexto = tracer.start_as_current_span(nome)
+        span_atual = contexto.__enter__()
+    except Exception as e:
+        _avisar_phoenix("span", f"Falha ao iniciar span Phoenix ({type(e).__name__}); "
+                                "o agente continuará sem tracing.")
+        yield None
+        return
+    try:
+        _adicionar_atributos(span_atual, atributos)
+    except Exception as e:
+        _avisar_phoenix("atributos", f"Falha ao registrar atributos Phoenix ({type(e).__name__}); "
+                                     "o span continuará sem atributos.")
+    try:
+        yield span_atual
+    except BaseException:
+        try:
+            contexto.__exit__(*sys.exc_info())
+        except Exception as e:
+            _avisar_phoenix("detach", f"Falha ao encerrar span Phoenix ({type(e).__name__}); "
+                                      "a resposta continuará sem interrupção.")
+        raise
+    else:
+        try:
+            contexto.__exit__(None, None, None)
+        except Exception as e:
+            _avisar_phoenix("detach", f"Falha ao encerrar span Phoenix ({type(e).__name__}); "
+                                      "a resposta continuará sem interrupção.")
 
 
 def versao_prompt(texto: str) -> str:
@@ -48,6 +162,19 @@ def registrar(evento: dict) -> None:
             f.write(json.dumps(linha, ensure_ascii=False) + "\n")
     except OSError:
         pass  # telemetria nunca derruba uma resposta
+
+
+def registrar_avaliacao(benchmark: str, casos: int, metricas: dict[str, int | float | None]) -> None:
+    """Registra scores agregados no Phoenix local, sem exemplos individuais."""
+    if not phoenix_ativo():
+        return
+    atributos = {"prisma.eval.benchmark": benchmark, "prisma.eval.cases": casos}
+    for nome, valor in metricas.items():
+        if isinstance(nome, str) and _LABEL.fullmatch(nome) and isinstance(valor, (int, float)) and \
+                not isinstance(valor, bool):
+            atributos[f"prisma.eval.{nome}"] = valor
+    with span("prisma.evaluation", atributos):
+        pass
 
 
 def tokens(mensagem) -> tuple[int | None, int | None]:
@@ -70,6 +197,24 @@ def registrar_llm(componente: str, etapa: str, modelo: str, prompt: str, ms: int
     registrar({"tipo": "llm", "componente": componente, "etapa": etapa, "modelo": modelo,
                "prompt_versao": versao_prompt(prompt), "ms": ms, "tokens_entrada": entrada,
                "tokens_saida": saida, "ok": ok, **({"erro": erro[:120]} if erro else {})})
+    atributos = {
+        "prisma.llm.component": componente,
+        "prisma.llm.stage": etapa,
+        "prisma.llm.model": modelo,
+        "prisma.llm.prompt_version": versao_prompt(prompt),
+        "prisma.llm.duration_ms": ms,
+        "prisma.llm.success": ok,
+    }
+    if entrada is not None:
+        atributos["prisma.llm.input_tokens"] = entrada
+    if saida is not None:
+        atributos["prisma.llm.output_tokens"] = saida
+    if entrada is not None and saida is not None:
+        custo = _custo(entrada, saida)
+        if custo is not None:
+            atributos["prisma.llm.estimated_cost_usd"] = custo
+    with span("prisma.llm.call", atributos):
+        pass
 
 
 # ------------------------------------------------------------------ resumo

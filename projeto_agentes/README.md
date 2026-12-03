@@ -21,6 +21,7 @@ O projeto parte de uma pergunta: a inteligência artificial vai **substituir** o
 - [Segurança e LGPD](#segurança-e-lgpd)
 - [Guardrails](#guardrails)
 - [MLOps: avaliações, telemetria e CI](#mlops-avaliações-telemetria-e-ci)
+- [Contexto técnico e métricas](docs/context.md)
 - [Testes](#testes)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Problemas comuns](#problemas-comuns)
@@ -215,7 +216,7 @@ A pasta `agente-sql/` do repositório (ao lado de `projeto_agentes/` e `PrismaAP
 - **Baixa os dados da Pluggy** (`gerar_banco.py`): é a fonte de dados de todo o Prisma (veja [Os dados: Pluggy](#os-dados-pluggy)).
 - **Responde perguntas com SQL** (`agente.py` e `servidor_mcp.py`, ferramenta MCP `consultar_financas`), incluindo **saldo, fatura atual e limite** dos cartões, que vêm da tabela `account_dim`.
 
-Ele usa o mesmo `.env` único: `GOOGLE_API_KEY`, `GEMINI_MODEL`, `PRISMA_APP_DB` e as credenciais `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e `PLUGGY_ITEM_IDS`. Se existir um `agente-sql/config.json`, como no README da pasta, ele continua valendo.
+Ele usa o mesmo `.env` único: `GOOGLE_API_KEY`, `GEMINI_MODEL`, `PRISMA_APP_DB` e as credenciais `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e `PLUGGY_ITEM_IDS`. Um `agente-sql/config.json` antigo ainda pode fornecer credenciais, mas não pode sobrescrever o caminho do banco compartilhado.
 
 ```bash
 ./prisma.sh pluggy                                   # baixa da Pluggy para ~/.prisma/app/prisma.db
@@ -235,7 +236,7 @@ Ele usa o mesmo `.env` único: `GOOGLE_API_KEY`, `GEMINI_MODEL`, `PRISMA_APP_DB`
 
 O orquestrador usa o agente-sql para os dados da pessoa, porque ele também traz saldo, fatura e limite.
 
-**Métricas do agente-sql.** O agente-sql registra latência e resultado de cada pergunta em `agente-sql/metricas.db` e tem um benchmark próprio com as perguntas de `projeto_agentes/perguntas_respostas_prisma(in).csv`: `cd ../agente-sql && python avaliar.py --hoje 2026-11-25` e `python metricas.py` (detalhes no `agente-sql/README.md`).
+**Métricas e avaliação de qualidade.** `./prisma.sh orquestrador custos` mostra latência, tokens e custo; `./prisma.sh orquestrador avaliar` mede a qualidade do roteamento. Para avaliar o chat ponta a ponta, rode `./prisma.sh orquestrador avaliar-ponta-a-ponta`: o benchmark cria um banco temporário com dados fictícios, confere rota, agentes, fatos e fontes, e usa um juiz Gemini para relevância, completude, especificidade, clareza e segurança. O juiz é complementar e sujeito a variação; `--sem-juiz` o desativa. A base RAG precisa estar indexada (`./prisma.sh indexar`). O resultado não consulta nem substitui o banco financeiro pessoal. O agente-sql também tem benchmark isolado: `cd ../agente-sql && python avaliar.py --hoje 2026-11-25`; ele aceita o CSV legado `perguntas_respostas_prisma(in).csv`, mas prefere `benchmark/casos.jsonl`, que gera o gabarito do banco de teste. Veja [`agente-sql/README.md`](../agente-sql/README.md).
 
 ### Assistente do PrismaAPP
 
@@ -574,6 +575,8 @@ Um único `.env`, em `projeto_agentes/`, serve ao projeto inteiro: os agentes, o
 | `PRISMA_NOTA_MINIMA` | nota mínima para um trecho ir ao Gemini | `0.5` |
 | `PRISMA_LOG_PROMPTS` | `0` desliga o registro dos prompts | `1` |
 | `PRISMA_TELEMETRIA` | `0` desliga a telemetria (latência e tokens, sem conteúdo) | `1` |
+| `PRISMA_PHOENIX` | `1` envia traces ao Phoenix local (loopback only); tracing contém prompts e respostas | `0` |
+| `PRISMA_PHOENIX_ENDPOINT`, `PRISMA_PHOENIX_PROJETO` | endpoint OTLP local e nome do projeto Phoenix | `http://127.0.0.1:6006/v1/traces`, `prisma` |
 | `PRISMA_PRECO_ENTRADA_1M`, `PRISMA_PRECO_SAIDA_1M` | preço do modelo do Gemini em US$ por 1 milhão de tokens, para o custo no `orquestrador custos` | vazios (mostra só tokens) |
 | `PRISMA_DIR` | pasta de dados (token, banco, índice, logs) | `~/.prisma` |
 | `PORTA_ESPECIALISTA`, `PORTA_INDICADORES`, `PORTA_CONSULTAS`, `PORTA_APP` | portas | `8002`, `8004`, `8006`, `8010` |
@@ -632,6 +635,10 @@ Detalhes em [`../docs/mlops.md`](../docs/mlops.md). Em resumo:
 
 A telemetria (`comum/telemetria.py`, em `~/.prisma/logs/telemetria.jsonl`) **nunca guarda a pergunta, a resposta ou dados financeiros**: só tempos, tokens, rota, destinos, guardião e o hash do prompt. Desligue com `PRISMA_TELEMETRIA=0`.
 
+**Phoenix local (opcional).** Instale as dependências do projeto, inicie `uvx arize-phoenix serve` e habilite `PRISMA_PHOENIX=1`. A interface fica em `http://localhost:6006`; o exporter recusa endpoints que não sejam loopback. OpenInference instrumenta LangChain; spans próprios registram solicitações, agentes e chamadas MCP. A instrumentação MCP automática está desabilitada para evitar erros de contexto assíncrono. Os traces podem conter prompts, respostas e dados financeiros: eles ficam na instância local do Phoenix, então proteja o acesso ao computador e defina retenção. O modo padrão continua sem tracing Phoenix. Veja [`docs/context.md`](docs/context.md) e [`../docs/mlops.md`](../docs/mlops.md).
+
+O arquivo `~/.prisma/logs/prompts.jsonl` é separado: quando `PRISMA_LOG_PROMPTS` está ativo, o Especialista pode gravar pergunta, resposta e dados incluídos no prompt. Desative-o para evitar esse registro local (`PRISMA_LOG_PROMPTS=0`); isso não desativa o tracing Phoenix, que pode capturar conteúdo e é controlado separadamente por `PRISMA_PHOENIX`.
+
 **Dados fictícios para demonstração e testes com usuários:** `./prisma.sh demo` cria a pessoa fictícia "Ana" em `~/.prisma/demo/prisma.db` (pelo próprio `gerar_banco.py`) e mostra o gabarito das tarefas. Para usar, `PRISMA_APP_DB=~/.prisma/demo/prisma.db` no `.env`. O protocolo está em [`../docs/testes-com-usuarios.md`](../docs/testes-com-usuarios.md).
 
 ## Testes
@@ -660,7 +667,7 @@ projeto_agentes/
 ├── comum/                 # .env, token, telemetria, cliente MCP e servidor HTTP com token
 ├── demo/                  # dados fictícios da "Ana" (./prisma.sh demo)
 ├── base_conhecimento/     # 37 materiais em JSONL + fontes.json + atualizações da equipe
-├── docs/                  # diagramas (gerados por docs/gerar_diagramas.py)
+├── docs/                  # diagramas, contexto do projeto e métricas
 ├── perguntas_respostas_prisma(in).csv   # benchmark do agente-sql (agente-sql/avaliar.py)
 ├── tests/
 ├── .vscode/               # execução, depuração e MCP no VS Code

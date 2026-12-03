@@ -21,6 +21,7 @@ import time
 from datetime import date
 from pathlib import Path
 
+from comum import telemetria
 from orquestrador.grafo import ORDEM, Classificacao, classificador_gemini
 
 ARQUIVO = Path(__file__).with_name("casos_roteamento.jsonl")
@@ -98,7 +99,7 @@ async def avaliar(casos: list[dict] | None = None, classificador=None, hoje: str
     falhas = [li for li in linhas if li["erro"] is not None]
     ms = sorted(li["ms"] for li in rodaram)
     com_dados = [li for li in rodaram if "usar_meus_dados_ok" in li]
-    return {
+    resultado = {
         "casos": len(linhas),
         "casos_avaliados": len(rodaram),
         "acerto_total": _taxa(rodaram, "ok"),
@@ -114,6 +115,13 @@ async def avaliar(casos: list[dict] | None = None, classificador=None, hoje: str
         "data": date.today().isoformat(),
         "linhas": linhas,
     }
+    telemetria.registrar_avaliacao("roteamento", resultado["casos"], {
+        "routing_accuracy": resultado["acerto_total"],
+        "scope_accuracy": resultado["acerto_escopo"],
+        "destination_accuracy": resultado["acerto_destinos"],
+        "execution_failures": resultado["falhas_de_execucao"],
+    })
+    return resultado
 
 
 def _pct(x: float | None) -> str:

@@ -4,6 +4,10 @@ import json
 import sys
 import uuid
 
+from comum import telemetria
+
+telemetria.iniciar_phoenix()
+
 ap = argparse.ArgumentParser(prog="python -m orquestrador",
                              description="Prisma · Orquestrador (LangGraph): um ponto de entrada para todos os agentes")
 sub = ap.add_subparsers(dest="comando")
@@ -19,6 +23,9 @@ av.add_argument("--json", action="store_true")
 av.add_argument("--pausa", type=float, default=4.0,
                 help="segundos de espera entre um caso e outro, para não estourar o limite por minuto do Gemini "
                      "(padrão 4)")
+avp = sub.add_parser("avaliar-ponta-a-ponta", help="avalia respostas do orquestrador usando dados fictícios")
+avp.add_argument("--sem-juiz", action="store_true", help="omite o juiz LLM (avaliações ficam mais rápidas e baratas)")
+avp.add_argument("--json", action="store_true")
 cu = sub.add_parser("custos", help="latência, tokens e custo do Gemini registrados pela telemetria")
 cu.add_argument("--dias", type=int, help="só os últimos N dias")
 cu.add_argument("--json", action="store_true")
@@ -70,6 +77,15 @@ try:
             raise SystemExit("A avaliação usa o Gemini: coloque a GOOGLE_API_KEY no .env.")
         r = asyncio.run(avaliacao.avaliar(pausa=args.pausa))
         print(json.dumps(r, ensure_ascii=False, indent=2)) if args.json else avaliacao.imprimir(r)
+    elif args.comando == "avaliar-ponta-a-ponta":
+        import os
+        from orquestrador import avaliacao_ponta_a_ponta
+        if not os.getenv("GOOGLE_API_KEY"):
+            raise SystemExit("A avaliação usa o Gemini: coloque a GOOGLE_API_KEY no .env.")
+        r = avaliacao_ponta_a_ponta.avaliar(juiz_llm=not args.sem_juiz)
+        print(json.dumps(r, ensure_ascii=False, indent=2)) if args.json else avaliacao_ponta_a_ponta.imprimir(r)
+        if not r["aceito"]:
+            raise SystemExit(1)
     elif args.comando == "custos":
         from comum import telemetria
         r = telemetria.resumo(args.dias)

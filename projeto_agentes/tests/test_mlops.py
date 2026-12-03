@@ -4,6 +4,7 @@ Sem internet: o classificador, o redator e os agentes são falsos."""
 import asyncio
 import json
 import sqlite3
+import sys
 import types
 
 import pytest
@@ -19,7 +20,11 @@ def registro(tmp_path, monkeypatch):
     arquivo = tmp_path / "telemetria.jsonl"
     monkeypatch.setattr(telemetria, "arquivo", lambda: arquivo)
     monkeypatch.setattr(telemetria, "RAIZ", tmp_path / "sem-agente-sql" / "projeto_agentes")
-    for var in ("PRISMA_TELEMETRIA", "PRISMA_PRECO_ENTRADA_1M", "PRISMA_PRECO_SAIDA_1M"):
+    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", None)
+    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", False)
+    monkeypatch.setattr(telemetria, "_PHOENIX_AVISOS", set())
+    for var in ("PRISMA_TELEMETRIA", "PRISMA_PRECO_ENTRADA_1M", "PRISMA_PRECO_SAIDA_1M",
+                "PRISMA_PHOENIX", "PRISMA_PHOENIX_ENDPOINT", "PRISMA_PHOENIX_PROJETO"):
         monkeypatch.delenv(var, raising=False)
     return arquivo
 
@@ -87,6 +92,147 @@ def test_telemetria_desligada(registro, monkeypatch):
     monkeypatch.setenv("PRISMA_TELEMETRIA", "0")
     asyncio.run(_orquestrador().perguntar("quanto gastei?"))
     assert not registro.exists()
+
+
+def test_phoenix_desligado_nao_inicializa(registro):
+    assert not telemetria.iniciar_phoenix()
+    with telemetria.span("prisma.test") as span:
+        assert span is None
+
+
+def test_phoenix_recusa_endpoint_externo(registro, monkeypatch):
+    chamadas = []
+    phoenix = types.ModuleType("phoenix")
+    otel = types.ModuleType("phoenix.otel")
+    otel.register = lambda **kwargs: chamadas.append(kwargs)
+    phoenix.otel = otel
+    monkeypatch.setitem(sys.modules, "phoenix", phoenix)
+    monkeypatch.setitem(sys.modules, "phoenix.otel", otel)
+    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+    monkeypatch.setenv("PRISMA_PHOENIX_ENDPOINT", "https://phoenix.example.com")
+    assert not telemetria.iniciar_phoenix()
+    assert chamadas == []
+
+
+def test_phoenix_registra_apenas_metricas_estruturadas(registro, monkeypatch):
+    spans = []
+    registros = []
+    instrumentacoes = []
+
+    class Span:
+        def __init__(self, nome):
+            self.nome, self.atributos = nome, {}
+
+        def __enter__(self):
+            spans.append(self)
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def set_attribute(self, chave, valor):
+            self.atributos[chave] = valor
+
+    class Provider:
+        def get_tracer(self, nome):
+            return types.SimpleNamespace(start_as_current_span=Span)
+
+    class LangChainInstrumentor:
+        def instrument(self, **kwargs):
+            instrumentacoes.append(kwargs)
+
+    phoenix = types.ModuleType("phoenix")
+    otel = types.ModuleType("phoenix.otel")
+    otel.register = lambda **kwargs: registros.append(kwargs) or Provider()
+    phoenix.otel = otel
+    openinference = types.ModuleType("openinference")
+    openinference.__path__ = []
+    instrumentation = types.ModuleType("openinference.instrumentation")
+    instrumentation.__path__ = []
+    langchain = types.ModuleType("openinference.instrumentation.langchain")
+    langchain.LangChainInstrumentor = LangChainInstrumentor
+    openinference.instrumentation = instrumentation
+    instrumentation.langchain = langchain
+    monkeypatch.setitem(sys.modules, "phoenix", phoenix)
+    monkeypatch.setitem(sys.modules, "phoenix.otel", otel)
+    monkeypatch.setitem(sys.modules, "openinference", openinference)
+    monkeypatch.setitem(sys.modules, "openinference.instrumentation", instrumentation)
+    monkeypatch.setitem(sys.modules, "openinference.instrumentation.langchain", langchain)
+    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+    monkeypatch.setenv("PRISMA_PHOENIX_ENDPOINT", "http://127.0.0.1:6006")
+
+    telemetria.registrar_llm("orquestrador", "classificar", "gemini-x", "pergunta privada", 120,
+                             types.SimpleNamespace(usage_metadata={"input_tokens": 25, "output_tokens": 8}))
+    telemetria.registrar_avaliacao("roteamento", 2, {"routing_accuracy": 0.5, "texto": "conteúdo privado"})
+
+    assert [s.nome for s in spans] == ["prisma.llm.call", "prisma.evaluation"]
+    assert spans[0].atributos == {
+        "prisma.llm.component": "orquestrador",
+        "prisma.llm.stage": "classificar",
+        "prisma.llm.model": "gemini-x",
+        "prisma.llm.prompt_version": telemetria.versao_prompt("pergunta privada"),
+        "prisma.llm.duration_ms": 120,
+        "prisma.llm.success": True,
+        "prisma.llm.input_tokens": 25,
+        "prisma.llm.output_tokens": 8,
+    }
+    assert "pergunta privada" not in repr(spans[0].atributos)
+    assert spans[1].atributos == {
+        "prisma.eval.benchmark": "roteamento",
+        "prisma.eval.cases": 2,
+        "prisma.eval.routing_accuracy": 0.5,
+    }
+    assert registros[0]["endpoint"] == "http://127.0.0.1:6006/v1/traces"
+    assert registros[0]["protocol"] == "http/protobuf" and registros[0]["batch"]
+    assert registros[0]["auto_instrument"] is False
+    assert instrumentacoes == [{"tracer_provider": telemetria._PHOENIX_PROVIDER}]
+
+
+def test_phoenix_indisponivel_nao_interrompe_chamada(registro, monkeypatch):
+    phoenix = types.ModuleType("phoenix")
+    otel = types.ModuleType("phoenix.otel")
+    otel.register = lambda **kwargs: types.SimpleNamespace(
+        get_tracer=lambda nome: (_ for _ in ()).throw(RuntimeError("indisponível")))
+    phoenix.otel = otel
+    monkeypatch.setitem(sys.modules, "phoenix", phoenix)
+    monkeypatch.setitem(sys.modules, "phoenix.otel", otel)
+    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+
+    with telemetria.span("prisma.test") as span:
+        assert span is None
+
+
+def test_falha_ao_iniciar_span_nao_interrompe_chamada(registro, monkeypatch):
+    class Tracer:
+        def start_as_current_span(self, nome):
+            raise RuntimeError("exporter indisponível")
+
+    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
+    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", True)
+    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+
+    with telemetria.span("prisma.test") as span:
+        assert span is None
+
+
+def test_falha_ao_encerrar_span_nao_interrompe_chamada(registro, monkeypatch):
+    class Contexto:
+        def __enter__(self):
+            return object()
+
+        def __exit__(self, *args):
+            raise RuntimeError("erro de contexto")
+
+    class Tracer:
+        def start_as_current_span(self, nome):
+            return Contexto()
+
+    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
+    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", True)
+    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+
+    with telemetria.span("prisma.test"):
+        pass
 
 
 def test_avaliacao_do_roteamento():
