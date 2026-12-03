@@ -290,12 +290,63 @@ def test_avaliacao_do_roteamento():
              {"pergunta": "Onde economizar?", "escopo": "financas", "destinos": ["conceitos"], "usar_meus_dados": True},
              {"pergunta": "Receita de bolo", "escopo": "fora_do_escopo", "destinos": []},
              {"pergunta": "Oi", "escopo": "conversa", "destinos": []}]
-    r = asyncio.run(avaliacao.avaliar(casos, classificar))
-    assert r["casos"] == 4 and r["acerto_total"] == 0.25 and r["falhas_de_execucao"] == 1
+    r = asyncio.run(avaliacao.avaliar(casos, classificar, pausa=0))
+    # a falha de execução ("Oi") fica fora das porcentagens: 1 acerto em 3 casos que rodaram
+    assert r["casos"] == 4 and r["casos_avaliados"] == 3 and r["falhas_de_execucao"] == 1
+    assert r["acerto_total"] == 0.333 and r["acerto_escopo"] == 0.667
+    assert r["falhas"] == [{"pergunta": "Oi", "erro": "RuntimeError: cota esgotada"}]
     assert r["acerto_usar_meus_dados"] == 1.0
-    assert [li["ok"] for li in r["linhas"]] == [True, False, False, False]
+    assert [li["ok"] for li in r["linhas"]] == [True, False, False, None]
     avaliacao.imprimir(r)
     assert len(avaliacao.carregar()) >= 20                          # os casos do projeto
+
+
+def test_avaliacao_espera_entre_casos_e_repete_apos_429():
+    """1ª chamada dá 429 com retryDelay; a 2ª pergunta dá 429 sem retryDelay até esgotar as tentativas.
+    A espera é falsa: só anota os segundos, então o teste não dorme."""
+    esperas = []
+
+    async def esperar(s):
+        esperas.append(s)
+
+    chamadas = {"Quanto gastei?": 0, "Oi": 0}
+    erro_com_prazo = RuntimeError("429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'details': [{'@type': "
+                                  "'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '23s'}]}}")
+
+    async def classificar(pergunta, historico, hoje):
+        chamadas[pergunta] += 1
+        if pergunta == "Quanto gastei?":
+            if chamadas[pergunta] == 1:
+                raise erro_com_prazo
+            return Classificacao(escopo="financas", pergunta_autonoma="x", destinos=["dados"])
+        raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")
+    casos = [{"pergunta": "Quanto gastei?", "escopo": "financas", "destinos": ["dados"]},
+             {"pergunta": "Oi", "escopo": "conversa", "destinos": []}]
+    r = asyncio.run(avaliacao.avaliar(casos, classificar, pausa=4, esperar=esperar))
+    # 23 s do retryDelay, 4 s de pausa entre os casos, 3 × 30 s (padrão) nas novas tentativas do "Oi"
+    assert esperas == [23.0, 4, 30.0, 30.0, 30.0]
+    assert chamadas == {"Quanto gastei?": 2, "Oi": 4}
+    assert r["linhas"][0]["ok"] is True and r["linhas"][0]["novas_tentativas"] == 1
+    assert r["casos_avaliados"] == 1 and r["acerto_total"] == 1.0 and r["falhas_de_execucao"] == 1
+    assert r["falhas"][0]["pergunta"] == "Oi" and "RESOURCE_EXHAUSTED" in r["falhas"][0]["erro"]
+    assert r["novas_tentativas_429"] == 4
+    avaliacao.imprimir(r)
+
+
+def test_avaliacao_nao_repete_erro_que_nao_e_429():
+    esperas, chamadas = [], []
+
+    async def esperar(s):
+        esperas.append(s)
+
+    async def classificar(pergunta, historico, hoje):
+        chamadas.append(pergunta)
+        raise TimeoutError("prazo do Gemini")
+    r = asyncio.run(avaliacao.avaliar([{"pergunta": "Oi", "escopo": "conversa", "destinos": []}],
+                                      classificar, esperar=esperar))
+    assert chamadas == ["Oi"] and esperas == []
+    assert r["casos_avaliados"] == 0 and r["acerto_total"] is None and r["falhas_de_execucao"] == 1
+    avaliacao.imprimir(r)                                           # não quebra sem nenhum caso avaliado
 
 
 class _GeminiFalso:
