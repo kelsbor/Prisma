@@ -20,10 +20,13 @@ def _carregar_env(arquivo: Path) -> None:
             os.environ.setdefault(chave.strip(), valor.strip().strip('"').strip("'"))
 
 
-_carregar_env(Path(os.getenv("PRISMA_ENV_FILE") or RAIZ / ".env").expanduser())
+ARQUIVO_ENV = Path(os.getenv("PRISMA_ENV_FILE") or RAIZ / ".env").expanduser()
+_carregar_env(ARQUIVO_ENV)
 DATA_DIR = Path(os.getenv("PRISMA_DIR") or Path.home() / ".prisma").expanduser()
-# Banco com os dados da Pluggy (gerado pelo agente-sql: ./prisma.sh pluggy). Mesmas tabelas do PrismaAPP.
-BANCO_APP = Path(os.getenv("PRISMA_APP_DB") or DATA_DIR / "app" / "prisma.db").expanduser()
+# Banco com os dados da Pluggy (gerado pelo agente-sql: ./prisma.sh pluggy). Caminho relativo vale a partir da
+# pasta do .env, igual ao agente-sql (configuracao.py), para os dois lerem e gravarem o mesmo arquivo.
+BANCO_APP = (ARQUIVO_ENV.parent / Path(os.getenv("PRISMA_APP_DB") or DATA_DIR / "app" / "prisma.db")
+             .expanduser()).resolve()
 
 
 def log(agente: str, msg: str) -> None:

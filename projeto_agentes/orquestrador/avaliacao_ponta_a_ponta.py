@@ -89,7 +89,7 @@ def _referencias(banco: Path, hoje: date) -> dict[str, list[dict]]:
         refs["gasto_mes_anterior"] = [{"tipo": "brl", "valor": gasto_mes(mes_anterior)}]
 
         limite = con.execute(
-            "SELECT availableLimitCents / 100.0 FROM account_dim WHERE type = 'CREDIT' LIMIT 1"
+            "SELECT limite_disponivel FROM vw_contas WHERE tipo_conta = 'cartao' LIMIT 1"
         ).fetchone()
         if not limite or limite[0] is None:
             raise RuntimeError("o banco fictício da demo não contém limite disponível do cartão")

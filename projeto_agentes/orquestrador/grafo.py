@@ -16,6 +16,7 @@ O histórico fica no checkpointer (por conversa_id), e o classificador usa ele p
 perguntas de continuação ("e no mês anterior?").
 """
 
+import asyncio
 import copy
 import hashlib
 import os
@@ -36,6 +37,8 @@ from orquestrador import agentes, guardas
 MODELO_LLM = os.getenv("PRISMA_MODELO_LLM") or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S") or "40")
 MENSAGENS_DE_HISTORICO = 6
+CARACTERES_POR_MENSAGEM = 1500   # mensagem maior guarda o começo e o fim (onde ficam perguntas como "quer ver todas?")
+CARACTERES_DO_FIM = 400
 ORDEM = ("dados", "conceitos", "indicadores")
 ROTULOS = {"dados": "Seus dados no app", "conceitos": "Educação financeira",
            "indicadores": "Indicadores do Banco Central"}
@@ -92,6 +95,10 @@ PERGUNTA_AUTONOMA
 Reescreva a mensagem atual como uma pergunta completa e independente, em português, resolvendo referências ao \
 histórico ("e no mês anterior?" vira "Quanto gastei com mercado em setembro de 2026?"). Não acrescente pedidos \
 novos. Se a mensagem já estiver completa, repita-a.
+Se a última resposta ofereceu algo ("Gostaria de ver todas as transações?") e a mensagem aceita ("sim", \
+"gostaria", "pode mostrar"), escreva o pedido como ordem direta, com o mesmo assunto, filtros e período da \
+pergunta anterior: "Liste todas as transações do grupo Transporte até hoje, uma por linha." Nunca reescreva como \
+"Gostaria de ver..." nem como pergunta de total.
 
 PERGUNTAS POR DESTINO
 Com mais de um destino, cada agente deve receber só a parte dele. Preencha pergunta_para_dados (só o que vem \
@@ -147,6 +154,30 @@ def _llm():
     return ChatGoogleGenerativeAI(model=MODELO_LLM, temperature=0, timeout=LLM_TIMEOUT_S, max_retries=2)
 
 
+NOVAS_TENTATIVAS = 3     # quando o Gemini está sobrecarregado (429/500/503), como no agente-sql
+ESPERA_S = 5             # espera 5 s, 10 s e 15 s entre as tentativas
+
+
+def _sobrecarregado(e: Exception) -> bool:
+    codigo = getattr(e, "code", None) or getattr(e, "status_code", None)
+    if codigo in (429, 500, 503):
+        return True
+    texto = str(e)
+    return any(m in texto for m in ("429", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "high demand", "overloaded"))
+
+
+async def _com_novas_tentativas(chamada):
+    for tentativa in range(NOVAS_TENTATIVAS + 1):
+        try:
+            return await chamada()
+        except Exception as e:
+            if tentativa == NOVAS_TENTATIVAS or not _sobrecarregado(e):
+                raise
+            espera = ESPERA_S * (tentativa + 1)
+            log("orquestrador", f"Gemini ocupado ({type(e).__name__}); tentando de novo em {espera} s")
+            await asyncio.sleep(espera)
+
+
 def classificador_gemini():
     modelo = None
 
@@ -155,10 +186,10 @@ def classificador_gemini():
         modelo = modelo or _llm().with_structured_output(Classificacao, include_raw=True)
         t = telemetria.Cronometro()
         try:
-            r = await modelo.ainvoke([
+            r = await _com_novas_tentativas(lambda: modelo.ainvoke([
                 SystemMessage(PROMPT_CLASSIFICAR.format(hoje=hoje)),
                 HumanMessage(f"HISTÓRICO DA CONVERSA\n{historico or '(vazio)'}\n\nMENSAGEM ATUAL\n{pergunta}"),
-            ])
+            ]))
         except Exception as e:
             telemetria.registrar_llm("orquestrador", "classificar", MODELO_LLM, PROMPT_CLASSIFICAR, t.ms(),
                                      ok=False, erro=type(e).__name__)
@@ -179,7 +210,8 @@ def redator_gemini():
         modelo = modelo or _llm()
         t = telemetria.Cronometro()
         try:
-            r = await modelo.ainvoke(PROMPT_SINTETIZAR.format(pergunta=pergunta, respostas=respostas))
+            r = await _com_novas_tentativas(
+                lambda: modelo.ainvoke(PROMPT_SINTETIZAR.format(pergunta=pergunta, respostas=respostas)))
         except Exception as e:
             telemetria.registrar_llm("orquestrador", "sintetizar", MODELO_LLM, PROMPT_SINTETIZAR, t.ms(),
                                      ok=False, erro=type(e).__name__)
@@ -190,9 +222,15 @@ def redator_gemini():
 
 
 # ------------------------------------------------------------------ o grafo
+def _encurtar(texto: str) -> str:
+    if len(texto) <= CARACTERES_POR_MENSAGEM:
+        return texto
+    return texto[:CARACTERES_POR_MENSAGEM - CARACTERES_DO_FIM] + " [...] " + texto[-CARACTERES_DO_FIM:]
+
+
 def _historico(mensagens: list[AnyMessage]) -> str:
     anteriores = mensagens[:-1][-MENSAGENS_DE_HISTORICO:]       # a última é a mensagem atual
-    return "\n".join(f"{'Pessoa' if isinstance(m, HumanMessage) else 'Prisma'}: {str(m.content)[:600]}"
+    return "\n".join(f"{'Pessoa' if isinstance(m, HumanMessage) else 'Prisma'}: {_encurtar(str(m.content))}"
                      for m in anteriores)
 
 

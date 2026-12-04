@@ -182,6 +182,19 @@ def test_historico_chega_ao_classificador_e_e_separado_por_conversa():
     assert f.classificador_recebeu[1]["hoje"] == "2026-11-25"
 
 
+def test_historico_longo_guarda_o_comeco_e_o_fim():
+    from orquestrador import grafo
+    resposta = "Você gastou R$ 9.950,31 com transporte." + " - compra de R$ 990,00" * 120 + " Gostaria de ver todas?"
+    f = Falsos([financas("Quanto gastei com transporte?", "dados"), financas("Liste as compras de transporte", "dados")],
+               {"dados": Resultado("dados", True, resposta, evidencias=[[[9950.31], [990.0]]])})
+    o = f.orquestrador()
+    perguntar(o, "quanto gastei com transporte?")
+    perguntar(o, "sim")
+    historico = f.classificador_recebeu[1]["historico"]
+    assert "Você gastou R$ 9.950,31" in historico and historico.rstrip().endswith("Gostaria de ver todas?")
+    assert "[...]" in historico and len(historico) < grafo.CARACTERES_POR_MENSAGEM + 200
+
+
 def test_resultados_nao_vazam_para_a_proxima_pergunta():
     f = Falsos([financas("fatura e rotativo", "dados", "indicadores"),
                 Classificacao(escopo="conversa", pergunta_autonoma="obrigada")],
@@ -257,3 +270,29 @@ def test_agente_sql_por_mcp_lista_a_ferramenta():
         async with agentes._conectar_sql() as cliente:
             return [t.name for t in (await cliente.sessao.list_tools()).tools]
     assert "consultar_financas" in asyncio.run(listar())
+
+
+# ------------------------------------------------------------------ Gemini sobrecarregado
+def test_gemini_ocupado_tenta_de_novo_e_outros_erros_nao(monkeypatch):
+    from orquestrador import grafo
+    monkeypatch.setattr(grafo, "ESPERA_S", 0)
+    chamadas = []
+
+    async def instavel():
+        chamadas.append(1)
+        if len(chamadas) < 3:
+            raise RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand.")
+        return "ok"
+
+    assert asyncio.run(grafo._com_novas_tentativas(instavel)) == "ok" and len(chamadas) == 3
+
+    async def quebrado():
+        chamadas.append(1)
+        raise ValueError("chave inválida")
+
+    chamadas.clear()
+    try:
+        asyncio.run(grafo._com_novas_tentativas(quebrado))
+    except ValueError:
+        pass
+    assert len(chamadas) == 1                                     # erro que não é sobrecarga não repete
