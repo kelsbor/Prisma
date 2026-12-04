@@ -93,9 +93,13 @@ class AgenteMetricasTest(unittest.TestCase):
                 con.execute("CREATE TABLE vw_registers (valor INTEGER)")
                 con.execute("INSERT INTO vw_registers VALUES (42)")
             arquivo_metricas = pasta_temporaria / "metricas.db"
-            respostas = iter(("SELECT valor FROM vw_registers", "O valor é 42."))
+            respostas = iter((
+                {"role": "model", "parts": [{"functionCall": {
+                    "name": "executar_sql", "args": {"sql": "SELECT valor FROM vw_registers"}}}]},
+                {"role": "model", "parts": [{"text": "O valor é 42."}]},
+            ))
 
-            def chamar_modelo(_sistema, _mensagem, metricas=None):
+            def chamar_modelo(_sistema, _conversa, metricas=None, _ferramentas=None, _modo="AUTO"):
                 if metricas:
                     metricas.registrar_tentativa_llm()
                     metricas.registrar_chamada_llm(None)
@@ -106,7 +110,7 @@ class AgenteMetricasTest(unittest.TestCase):
                 patch.dict(agente.CONFIG, {"banco": "financas.db"}),
                 patch.object(agente, "MetricasExecucao",
                              side_effect=lambda: MetricasExecucao(arquivo_metricas)),
-                patch.object(agente, "perguntar_ao_llm", side_effect=chamar_modelo),
+                patch.object(agente, "chamar_gemini", side_effect=chamar_modelo),
             ):
                 resultado = agente.responder_detalhado("pergunta privada", log_detalhes=False)
 
@@ -116,9 +120,8 @@ class AgenteMetricasTest(unittest.TestCase):
                     "SELECT resultado, etapas_ms, chamadas_llm, linhas_sql FROM operacoes"
                 ).fetchone()
             self.assertEqual(linha[0], "sucesso")
-            self.assertIn("geracao_sql_ms", json.loads(linha[1]))
+            self.assertIn("llm_ms", json.loads(linha[1]))
             self.assertIn("execucao_sql_ms", json.loads(linha[1]))
-            self.assertIn("geracao_resposta_ms", json.loads(linha[1]))
             self.assertEqual(linha[2:], (2, 1))
 
     def test_erro_sql_nao_e_contabilizado_como_sucesso(self):
@@ -127,9 +130,11 @@ class AgenteMetricasTest(unittest.TestCase):
             with closing(sqlite3.connect(pasta_temporaria / "financas.db")):
                 pass
             arquivo_metricas = pasta_temporaria / "metricas.db"
-            respostas = iter(("SELECT inexistente FROM ausente", "SELECT outra FROM ausente"))
+            erradas = [{"role": "model", "parts": [{"functionCall": {
+                "name": "executar_sql", "args": {"sql": f"SELECT inexistente FROM ausente{i}"}}}]} for i in range(3)]
+            respostas = iter(erradas + [{"role": "model", "parts": [{"text": "Não consegui."}]}])
 
-            def chamar_modelo(_sistema, _mensagem, metricas=None):
+            def chamar_modelo(_sistema, _conversa, metricas=None, _ferramentas=None, _modo="AUTO"):
                 if metricas:
                     metricas.registrar_tentativa_llm()
                     metricas.registrar_chamada_llm(None)
@@ -140,7 +145,7 @@ class AgenteMetricasTest(unittest.TestCase):
                 patch.dict(agente.CONFIG, {"banco": "financas.db"}),
                 patch.object(agente, "MetricasExecucao",
                              side_effect=lambda: MetricasExecucao(arquivo_metricas)),
-                patch.object(agente, "perguntar_ao_llm", side_effect=chamar_modelo),
+                patch.object(agente, "chamar_gemini", side_effect=chamar_modelo),
             ):
                 resultado = agente.responder_detalhado("pergunta privada", log_detalhes=False)
 

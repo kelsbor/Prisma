@@ -105,6 +105,14 @@ def gerar(destino: Path = DESTINO, hoje: date | None = None) -> Path:
                "balance": 1860.35, "creditData": {"creditLimit": 2000, "availableCreditLimit": 139.65,
                                                   "balanceDueDate": f"{hoje + timedelta(days=8)}T00:00:00Z"}}]
     transacoes = {"demo-conta": conta, "demo-cartao": cartao}
+    # uma fatura fechada há 2 dias, com as compras do cartão do mês anterior ao fechamento
+    fechamento = hoje - timedelta(days=2)
+    inicio_fatura = (fechamento.replace(day=1) - timedelta(days=1)).replace(day=min(fechamento.day, 28))
+    total_fatura = round(sum(t["amount"] for t in cartao
+                             if inicio_fatura.isoformat() <= t["date"][:10] < fechamento.isoformat()), 2)
+    faturas = [{"id": "demo-fatura", "billClosingDate": fechamento.isoformat(),
+                "dueDate": (hoje + timedelta(days=8)).isoformat(), "totalAmount": total_fatura,
+                "minimumPaymentAmount": round(total_fatura * 0.15, 2)}]
 
     def pluggy_ficticia(metodo, caminho, api_key=None, corpo=None):   # mesma assinatura do chamar() real
         del metodo, api_key, corpo                                       # a Pluggy fictícia só olha o caminho
@@ -121,6 +129,8 @@ def gerar(destino: Path = DESTINO, hoje: date | None = None) -> Path:
         if caminho.startswith("/v2/transactions"):
             conta_id = urllib.parse.parse_qs(caminho.split("?", 1)[1])["accountId"][0]
             return {"results": transacoes[conta_id], "next": None}
+        if caminho.startswith("/bills"):
+            return {"results": faturas, "totalPages": 1}
         raise ValueError(caminho)
 
     pasta_sql = RAIZ.parent / "agente-sql"
@@ -158,16 +168,16 @@ def gabarito(destino: Path = DESTINO, hoje: date | None = None) -> str:
                           "GROUP BY 1 ORDER BY 2 DESC LIMIT 3", (inicio, hoje.isoformat())).fetchall()
         juros = con.execute("SELECT COALESCE(SUM(valor_gasto), 0) FROM vw_registers WHERE data > ? AND data <= ? "
                             "AND categoria LIKE 'Juros%'", (inicio, hoje.isoformat())).fetchone()[0]
-        fatura, limite, disp = con.execute("SELECT balanceCents / 100.0, creditLimitCents / 100.0, "
-                                           "availableLimitCents / 100.0 FROM account_dim WHERE type = 'CREDIT'").fetchone()
-        saldo = con.execute("SELECT balanceCents / 100.0 FROM account_dim WHERE type = 'BANK'").fetchone()[0]
+        fatura, aberta, limite, disp = con.execute("SELECT fatura_fechada, fatura_aberta, limite_total, limite_disponivel "
+                                           "FROM vw_contas WHERE tipo_conta = 'cartao'").fetchone()
+        saldo = con.execute("SELECT saldo FROM vw_contas WHERE tipo_conta = 'conta'").fetchone()[0]
     return "\n".join([
         f"GABARITO (dados gerados em {hoje.strftime('%d/%m/%Y')}; vale para testes feitos nesse dia)",
         f"T1 gasto em {mes_passado.strftime('%m/%Y')}: {brl(gasto(mes_passado))}",
         f"T2 e no mês anterior ({retrasado.strftime('%m/%Y')}): {brl(gasto(retrasado))}",
         "T3 onde economizar (90 dias, sem o aluguel): " + "; ".join(f"{o} {brl(v)} em {n} compras" for o, v, n in top)
         + f"; juros do cheque especial {brl(juros)}",
-        f"T5 cartão: fatura {brl(fatura)}, limite {brl(limite)}, disponível {brl(disp)}; conta: saldo {brl(saldo)}",
+        f"T5 cartão: fatura fechada {brl(fatura)}, fatura aberta {brl(aberta or 0)}, limite {brl(limite)}, disponível {brl(disp)}; conta: saldo {brl(saldo)}",
     ])
 
 

@@ -93,9 +93,7 @@ def _referencias(banco: Path, hoje: date, taxa_rotativo_mes: float | None = None
         refs["gasto_mes_anterior"] = [{"tipo": "brl", "valor": gasto_mes(mes_anterior)}]
 
         limite = con.execute(
-            "SELECT availableLimitCents / 100.0 FROM account_dim "
-            "WHERE type = 'CREDIT' AND availableLimitCents IS NOT NULL "
-            "ORDER BY name LIMIT 1"
+            "SELECT limite_disponivel FROM vw_contas WHERE tipo_conta = 'cartao' LIMIT 1"
         ).fetchone()
         if not limite or limite[0] is None:
             raise RuntimeError("o banco de avaliação não contém limite disponível de cartão")
