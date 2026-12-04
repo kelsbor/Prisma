@@ -4,7 +4,7 @@ import json
 
 from comum import telemetria
 
-telemetria.iniciar_phoenix()
+telemetria.iniciar_arize()
 
 from especialista import agente, dados, rag
 from especialista.app import mcp

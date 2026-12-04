@@ -53,9 +53,9 @@ O Agente de Consultas é outro serviço MCP, com geração e validação SQL som
 
 Não confundir taxa de resposta com precisão. O guardião atual sustenta somente os números que analisa; benchmarks com gabarito e revisão humana continuam necessários para intenção, semântica, fontes e utilidade.
 
-## Observabilidade escolhida: Arize Phoenix local
+## Observabilidade escolhida: Arize AX
 
-Phoenix é opt-in e self-hosted: `uvx arize-phoenix serve` inicia a UI em `http://localhost:6006`; `PRISMA_PHOENIX=1` habilita tracing. O exporter envia OTLP/HTTP para `http://127.0.0.1:6006/v1/traces` e aceita somente loopback. Conversas comuns exportam spans e atributos operacionais, sem texto. O comando `orquestrador avaliar-ponta-a-ponta` habilita OpenInference de LangChain e input/output nos spans, usando apenas casos e banco sintéticos; por padrão cria dados no projeto `prisma-avaliacao`. A instrumentação MCP automática foi desabilitada para evitar erros de contexto assíncrono. O benchmark é Dataset/Experiment com scores por exemplo; a avaliação de retrieval `especialista avaliar` ainda registra hit@k/MRR apenas como scores agregados.
+Arize AX é opt-in: `PRISMA_ARIZE=1` habilita tracing; configure `ARIZE_API_KEY` e `ARIZE_SPACE_ID` no `.env`. O SDK usa o coletor OTLP do AX por padrão; `app.arize.com` é a interface, não o endpoint de traces. Conversas comuns exportam spans e atributos operacionais, sem texto. O comando `orquestrador avaliar-ponta-a-ponta` habilita OpenInference de LangChain e input/output nos spans, usando apenas casos e banco sintéticos, e cria Dataset/Experiment com scores por exemplo. A instrumentação MCP automática foi desabilitada para evitar erros de contexto assíncrono. A avaliação de retrieval `especialista avaliar` ainda registra hit@k/MRR apenas como scores agregados.
 
 ### Métricas prioritárias
 
@@ -70,7 +70,7 @@ Phoenix é opt-in e self-hosted: `uvx arize-phoenix serve` inicia a UI em `http:
 
 ### Privacidade e operação
 
-Somente a execução do benchmark ponta a ponta captura inputs/outputs; ela usa uma base sintética temporária e um snapshot público do BCB. Conversas normais não exportam conteúdo. Não habilite `PRISMA_PHOENIX_CONTEUDO=1` em interações com dados reais. Mantenha Phoenix local, defina retenção e limpe traces/datasets quando apropriado. A telemetria JSONL local continua sem conteúdo e pode ser desligada separadamente com `PRISMA_TELEMETRIA=0`. Falhas de inicialização ou criação de spans devem ser fail-open: nunca impedir uma resposta.
+Somente a execução do benchmark ponta a ponta captura inputs/outputs; ela usa uma base sintética temporária e um snapshot público do BCB. Conversas normais não exportam conteúdo. Não habilite `PRISMA_ARIZE_CONTEUDO=1` em interações com dados reais. Confirme a política de retenção e acesso do Space AX e proteja a chave no `.env`. A telemetria JSONL local continua sem conteúdo e pode ser desligada separadamente com `PRISMA_TELEMETRIA=0`. Falhas de inicialização ou criação de spans devem ser fail-open: nunca impedir uma resposta.
 
 Pontos de entrada instrumentados: `orquestrador`, `especialista`, `indicadores` e `consultas`. O agente-sql é um processo irmão; sua instrumentação de servidor pode ser habilitada separadamente se for necessário correlacionar os spans internos, enquanto o cliente MCP do orquestrador mede a chamada.
 
@@ -78,5 +78,5 @@ Pontos de entrada instrumentados: `orquestrador`, `especialista`, `indicadores` 
 
 - [README do projeto](../README.md): arquitetura, ferramentas, guardrails, privacidade e comandos.
 - [MLOps atual](../../docs/mlops.md): avaliações, CI e telemetria local.
-- [Phoenix self-hosting](https://arize.com/docs/phoenix/self-hosting), [início local](https://arize.com/docs/phoenix/get-started), [visão geral](https://arize.com/docs/phoenix).
+- [Arize AX](https://arize.com/docs/ax), [OpenInference](https://arize.com/docs/ax/integrations/python-agent-frameworks/openinference).
 - [Langfuse self-hosting](https://langfuse.com/self-hosting) e [Opik self-host](https://www.comet.com/docs/opik/self-host/overview): alternativas avaliadas.

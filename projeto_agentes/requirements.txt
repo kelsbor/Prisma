@@ -13,8 +13,7 @@ fastembed>=0.5            # embeddings locais (PRISMA_EMBEDDINGS=local), sem cha
 
 # Orquestrador: grafo com histórico (usa o langchain-google-genai acima)
 langgraph>=1.0
-arize-phoenix-otel>=0.1
-arize-phoenix-client>=1.0
+arize[otel]>=8.0
 openinference-instrumentation-langchain>=0.1
 
 # Consultas: reaproveita o assistente do PrismaAPP (PrismaAPP/agent/src)

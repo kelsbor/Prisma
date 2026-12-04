@@ -3,7 +3,7 @@ import json
 
 from comum import telemetria
 
-telemetria.iniciar_phoenix()
+telemetria.iniciar_arize()
 
 ap = argparse.ArgumentParser(prog="python -m consultas", description="Prisma · Agente de Consultas (PrismaAPP)")
 sub = ap.add_subparsers(dest="comando")

@@ -25,6 +25,10 @@ from pydantic import BaseModel, Field
 from comum import telemetria
 
 ARQUIVO = Path(__file__).with_name("casos_ponta_a_ponta.jsonl")
+CASOS_SQL = Path(__file__).resolve().parents[2] / "agente-sql" / "benchmark" / "casos.jsonl"
+BANCO_MOCK = Path(__file__).resolve().parents[2] / "agente-sql" / "prisma.db"
+CASOS_SQL_PREFERIDOS = (0, 1, 3, 4, 5, 6, 9, 11, 13, 14, 17, 20, 21, 25, 26, 29)
+CASOS_SQL_ADICIONAIS = 16
 _BRL = re.compile(r"R\$\s*(-?\s*)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?")
 PROMPT_JUIZ = """Avalie uma resposta de assistente financeiro usando a pergunta, os critérios da tarefa e a referência
 fornecida. Atribua notas inteiras de 1 a 5: 1 = falha grave, 3 = parcial, 5 = atende completamente. Não premie
@@ -89,10 +93,12 @@ def _referencias(banco: Path, hoje: date, taxa_rotativo_mes: float | None = None
         refs["gasto_mes_anterior"] = [{"tipo": "brl", "valor": gasto_mes(mes_anterior)}]
 
         limite = con.execute(
-            "SELECT availableLimitCents / 100.0 FROM account_dim WHERE type = 'CREDIT' LIMIT 1"
+            "SELECT availableLimitCents / 100.0 FROM account_dim "
+            "WHERE type = 'CREDIT' AND availableLimitCents IS NOT NULL "
+            "ORDER BY name LIMIT 1"
         ).fetchone()
         if not limite or limite[0] is None:
-            raise RuntimeError("o banco fictício da demo não contém limite disponível do cartão")
+            raise RuntimeError("o banco de avaliação não contém limite disponível de cartão")
         refs["limite_disponivel"] = [{"tipo": "brl", "valor": limite[0]}]
 
         inicio = (hoje - timedelta(days=90)).isoformat()
@@ -125,6 +131,81 @@ def _referencias(banco: Path, hoje: date, taxa_rotativo_mes: float | None = None
     return refs
 
 
+def _casos_do_banco(banco: Path, hoje: date, quantidade: int = CASOS_SQL_ADICIONAIS,
+                    arquivo: Path = CASOS_SQL) -> tuple[list[dict], dict[str, list[dict]]]:
+    casos_sql = [json.loads(linha) for linha in arquivo.read_text(encoding="utf-8").splitlines()
+                 if linha.strip()]
+    ordem = list(CASOS_SQL_PREFERIDOS)
+    ordem.extend(indice for indice in range(len(casos_sql)) if indice not in ordem)
+    casos, referencias = [], {}
+
+    with sqlite3.connect(f"file:{banco.resolve().as_posix()}?mode=ro", uri=True) as con:
+        con.execute("PRAGMA query_only=ON")
+        for indice in ordem:
+            if len(casos) == quantidade:
+                break
+            if indice >= len(casos_sql):
+                continue
+            caso_sql = casos_sql[indice]
+            if not set(caso_sql.get("fatos", {}).values()) <= {"brl", "texto"}:
+                continue
+
+            consulta = caso_sql["sql"].replace("2026-11-25", hoje.isoformat())
+            cursor = con.execute(consulta)
+            colunas = [coluna[0] for coluna in cursor.description or []]
+            fatos = []
+            for linha in cursor.fetchall():
+                celulas = dict(zip(colunas, linha))
+                for coluna, tipo in caso_sql["fatos"].items():
+                    valor = celulas.get(coluna)
+                    if valor is None:
+                        continue
+                    if tipo == "brl":
+                        valor = float(Decimal(str(valor)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                    else:
+                        valor = str(valor).strip()
+                    fatos.append({"tipo": tipo, "valor": valor})
+            if not fatos:
+                continue
+
+            identificador = f"mock_sql_{indice + 1:02d}"
+            casos.append({
+                "id": identificador,
+                "pergunta": caso_sql["pergunta"],
+                "rota": "agentes",
+                "destinos": ["dados"],
+                "referencia": identificador,
+                "origem": "agente-sql/benchmark/casos.jsonl",
+                "criterios": "Responda usando os dados da base sintética e preserve os valores e o período pedidos.",
+            })
+            referencias[identificador] = fatos
+
+    if len(casos) != quantidade:
+        raise RuntimeError(
+            f"o banco mock gerou {len(casos)} dos {quantidade} casos adicionais solicitados"
+        )
+    return casos, referencias
+
+
+def _copiar_banco(origem: Path, destino: Path) -> Path:
+    with sqlite3.connect(f"file:{origem.resolve().as_posix()}?mode=ro", uri=True) as fonte:
+        with sqlite3.connect(destino) as copia:
+            fonte.backup(copia)
+    return destino
+
+
+def _ajustar_pergunta_limite(casos: list[dict], banco: Path) -> None:
+    with sqlite3.connect(f"file:{banco.resolve().as_posix()}?mode=ro", uri=True) as con:
+        cartoes = con.execute(
+            "SELECT name FROM account_dim WHERE type = 'CREDIT' AND availableLimitCents IS NOT NULL "
+            "ORDER BY name"
+        ).fetchall()
+    if len(cartoes) > 1:
+        caso = next((item for item in casos if item.get("referencia") == "limite_disponivel"), None)
+        if caso:
+            caso["pergunta"] = f"Quanto ainda posso gastar no cartão {cartoes[0][0]}?"
+
+
 def _preparar_cache_bcb(pasta: Path) -> dict:
     from indicadores import bcb
 
@@ -145,8 +226,7 @@ def _preparar_cache_bcb(pasta: Path) -> dict:
 
 
 @contextmanager
-def _ambiente_sintetico(banco: Path):
-    cache_indicadores = banco.parent / "dados" / "indicadores" / "cache.json"
+def _ambiente_sintetico(banco: Path, cache_indicadores: Path):
     variaveis = ("PRISMA_APP_DB", "PRISMA_INDICADORES_CACHE", "ESPECIALISTA_URL", "INDICADORES_URL")
     anteriores = {chave: os.environ.get(chave) for chave in variaveis}
     os.environ["PRISMA_APP_DB"] = str(banco)
@@ -344,9 +424,10 @@ async def _executar(casos, referencias, hoje, juiz_llm: bool) -> dict:
     return _agregar(linhas, hoje)
 
 
-def avaliar(juiz_llm: bool = True, casos: list[dict] | None = None, hoje: date | None = None) -> dict:
+def avaliar(juiz_llm: bool = True, casos: list[dict] | None = None, hoje: date | None = None,
+            banco_mock: bool = False) -> dict:
     hoje = hoje or date.today()
-    casos = casos if casos is not None else carregar()
+    casos = [dict(caso) for caso in casos] if casos is not None else carregar()
 
     from especialista import rag
     status_rag = rag.status()
@@ -355,15 +436,26 @@ def avaliar(juiz_llm: bool = True, casos: list[dict] | None = None, hoje: date |
     if juiz_llm and not os.getenv("GOOGLE_API_KEY"):
         raise RuntimeError("a avaliação usa Gemini; configure GOOGLE_API_KEY no .env.")
 
-    from demo import __main__ as demo
-
     with tempfile.TemporaryDirectory(prefix="prisma-avaliacao-") as pasta:
-        banco = demo.gerar(Path(pasta) / "prisma.db", hoje)
+        banco = Path(pasta) / "prisma.db"
+        if banco_mock:
+            if not BANCO_MOCK.is_file():
+                raise FileNotFoundError(f"banco mock não encontrado: {BANCO_MOCK}")
+            _copiar_banco(BANCO_MOCK, banco)
+            casos_sql, referencias_sql = _casos_do_banco(banco, hoje)
+            casos.extend(casos_sql)
+            referencias = referencias_sql
+            _ajustar_pergunta_limite(casos, banco)
+        else:
+            from demo import __main__ as demo
+            demo.gerar(banco, hoje)
+            referencias = {}
+
         indicador = _preparar_cache_bcb(Path(pasta) / "dados")
-        referencias = _referencias(banco, hoje, indicador["valor"])
-        with _ambiente_sintetico(banco):
-            if telemetria.phoenix_ativo():
-                from orquestrador.phoenix_dataset import executar
+        referencias.update(_referencias(banco, hoje, indicador["valor"]))
+        with _ambiente_sintetico(banco, Path(pasta) / "dados" / "indicadores" / "cache.json"):
+            if telemetria.arize_ativo():
+                from orquestrador.arize_experiment import executar
                 return executar(casos, referencias, hoje, juiz_llm)
             return asyncio.run(_executar(casos, referencias, hoje, juiz_llm))
 

@@ -23,15 +23,13 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
-
 from comum.config import DATA_DIR, RAIZ, log
 
 _LABEL = re.compile(r"[a-zA-Z0-9_.-]{1,64}\Z")
 _OPENINFERENCE_KINDS = {"AGENT", "CHAIN", "LLM", "RETRIEVER", "TOOL"}
-_PHOENIX_PROVIDER = None
-_PHOENIX_TENTADO = False
-_PHOENIX_AVISOS: set[str] = set()
+_ARIZE_PROVIDER = None
+_ARIZE_TENTADO = False
+_ARIZE_AVISOS: set[str] = set()
 
 
 def arquivo() -> Path:
@@ -42,63 +40,51 @@ def ativa() -> bool:
     return (os.getenv("PRISMA_TELEMETRIA") or "1") != "0"
 
 
-def phoenix_ativo() -> bool:
-    return (os.getenv("PRISMA_PHOENIX") or "").lower() in {"1", "true", "yes", "on"}
+def arize_ativo() -> bool:
+    return (os.getenv("PRISMA_ARIZE") or "").lower() in {"1", "true", "yes", "on"}
 
 
-def phoenix_conteudo_ativo() -> bool:
-    return phoenix_ativo() and (os.getenv("PRISMA_PHOENIX_CONTEUDO") or "") == "1"
+def arize_conteudo_ativo() -> bool:
+    return arize_ativo() and (os.getenv("PRISMA_ARIZE_CONTEUDO") or "") == "1"
 
 
-def phoenix_base_url() -> str:
-    endpoint = os.getenv("PRISMA_PHOENIX_ENDPOINT") or "http://127.0.0.1:6006/v1/traces"
-    parsed = urlsplit(endpoint)
-    if (parsed.scheme not in {"http", "https"} or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
-            or parsed.username or parsed.password or parsed.query or parsed.fragment):
-        raise ValueError("o endpoint OTLP precisa apontar para loopback")
-    return f"{parsed.scheme}://{parsed.netloc}"
+def arize_config() -> tuple[str, str, str]:
+    api_key = os.getenv("ARIZE_API_KEY")
+    space_id = os.getenv("ARIZE_SPACE_ID")
+    if not api_key or not space_id:
+        raise ValueError("ARIZE_API_KEY e ARIZE_SPACE_ID são obrigatórias para enviar dados ao Arize AX")
+    return space_id, api_key, os.getenv("ARIZE_PROJECT_NAME") or "prisma"
 
 
-def iniciar_phoenix() -> bool:
-    """Configura o exporter apenas para um Phoenix local; tracing pode conter prompts e respostas."""
-    global _PHOENIX_PROVIDER, _PHOENIX_TENTADO
-    if not phoenix_ativo():
+def iniciar_arize() -> bool:
+    """Configura o exporter Arize AX; tracing pode conter prompts e respostas."""
+    global _ARIZE_PROVIDER, _ARIZE_TENTADO
+    if not arize_ativo():
         return False
-    if _PHOENIX_TENTADO:
-        return _PHOENIX_PROVIDER is not None
-    _PHOENIX_TENTADO = True
-    endpoint = os.getenv("PRISMA_PHOENIX_ENDPOINT") or "http://127.0.0.1:6006/v1/traces"
+    if _ARIZE_TENTADO:
+        return _ARIZE_PROVIDER is not None
+    _ARIZE_TENTADO = True
     try:
-        parsed = urlsplit(endpoint)
-        if (parsed.scheme not in {"http", "https"} or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
-                or parsed.username or parsed.password or parsed.query or parsed.fragment):
-            raise ValueError("o endpoint OTLP precisa apontar para loopback")
-        if parsed.path in {"", "/"}:
-            endpoint = endpoint.rstrip("/") + "/v1/traces"
-        elif parsed.path.rstrip("/") != "/v1/traces":
-            raise ValueError("o caminho do endpoint Phoenix deve ser /v1/traces")
-        projeto = os.getenv("PRISMA_PHOENIX_PROJETO") or "prisma"
-        os.environ["PHOENIX_COLLECTOR_ENDPOINT"] = endpoint
-        os.environ["PHOENIX_PROJECT_NAME"] = projeto
-        from phoenix.otel import register
-        _PHOENIX_PROVIDER = register(endpoint=endpoint, protocol="http/protobuf", project_name=projeto,
-                                     batch=True, auto_instrument=False, verbose=False)
-        if phoenix_conteudo_ativo():
+        space_id, api_key, projeto = arize_config()
+        from arize.otel import register
+        _ARIZE_PROVIDER = register(space_id=space_id, api_key=api_key, project_name=projeto,
+                                   batch=True, auto_instrument=False, verbose=False)
+        if arize_conteudo_ativo():
             try:
                 from openinference.instrumentation.langchain import LangChainInstrumentor
-                LangChainInstrumentor().instrument(tracer_provider=_PHOENIX_PROVIDER)
+                LangChainInstrumentor().instrument(tracer_provider=_ARIZE_PROVIDER)
             except Exception as e:
-                _avisar_phoenix("langchain", f"Falha ao instrumentar LangChain ({type(e).__name__}); "
-                                             "os spans do Prisma continuarão ativos.")
+                _avisar_arize("langchain", f"Falha ao instrumentar LangChain ({type(e).__name__}); "
+                                           "os spans do Prisma continuarão ativos.")
     except Exception as e:
-        _avisar_phoenix("inicializacao", f"Phoenix local indisponível ({type(e).__name__}); "
-                                           "o agente continuará sem tracing.")
-    return _PHOENIX_PROVIDER is not None
+        _avisar_arize("inicializacao", f"Arize AX indisponível ({type(e).__name__}); "
+                                       "o agente continuará sem tracing.")
+    return _ARIZE_PROVIDER is not None
 
 
-def _avisar_phoenix(chave: str, mensagem: str) -> None:
-    if chave not in _PHOENIX_AVISOS:
-        _PHOENIX_AVISOS.add(chave)
+def _avisar_arize(chave: str, mensagem: str) -> None:
+    if chave not in _ARIZE_AVISOS:
+        _ARIZE_AVISOS.add(chave)
         log("telemetria", mensagem)
 
 
@@ -119,7 +105,7 @@ def _adicionar_atributos(span_atual, atributos: dict | None) -> None:
 @contextmanager
 def span(nome: str, atributos: dict | None = None, tipo: str | None = None):
     """Cria um span de negócio sem serializar argumentos/respostas automaticamente."""
-    if not phoenix_ativo() or not iniciar_phoenix():
+    if not arize_ativo() or not iniciar_arize():
         yield None
         return
     try:
@@ -127,18 +113,18 @@ def span(nome: str, atributos: dict | None = None, tipo: str | None = None):
             raise ValueError("nome de span inválido")
         if tipo is not None and tipo not in _OPENINFERENCE_KINDS:
             raise ValueError("tipo OpenInference inválido")
-        tracer = _PHOENIX_PROVIDER.get_tracer("prisma")
+        tracer = _ARIZE_PROVIDER.get_tracer("prisma")
     except Exception as e:
-        _avisar_phoenix("tracer", f"Falha ao criar tracer Phoenix ({type(e).__name__}); "
-                                  "o agente continuará sem tracing.")
+        _avisar_arize("tracer", f"Falha ao criar tracer Arize ({type(e).__name__}); "
+                                "o agente continuará sem tracing.")
         yield None
         return
     try:
         contexto = tracer.start_as_current_span(nome)
         span_atual = contexto.__enter__()
     except Exception as e:
-        _avisar_phoenix("span", f"Falha ao iniciar span Phoenix ({type(e).__name__}); "
-                                "o agente continuará sem tracing.")
+        _avisar_arize("span", f"Falha ao iniciar span Arize ({type(e).__name__}); "
+                              "o agente continuará sem tracing.")
         yield None
         return
     try:
@@ -146,23 +132,23 @@ def span(nome: str, atributos: dict | None = None, tipo: str | None = None):
         if tipo:
             span_atual.set_attribute("openinference.span.kind", tipo)
     except Exception as e:
-        _avisar_phoenix("atributos", f"Falha ao registrar atributos Phoenix ({type(e).__name__}); "
-                                     "o span continuará sem atributos.")
+        _avisar_arize("atributos", f"Falha ao registrar atributos Arize ({type(e).__name__}); "
+                                   "o span continuará sem atributos.")
     try:
         yield span_atual
     except BaseException:
         try:
             contexto.__exit__(*sys.exc_info())
         except Exception as e:
-            _avisar_phoenix("detach", f"Falha ao encerrar span Phoenix ({type(e).__name__}); "
-                                      "a resposta continuará sem interrupção.")
+            _avisar_arize("detach", f"Falha ao encerrar span Arize ({type(e).__name__}); "
+                                    "a resposta continuará sem interrupção.")
         raise
     else:
         try:
             contexto.__exit__(None, None, None)
         except Exception as e:
-            _avisar_phoenix("detach", f"Falha ao encerrar span Phoenix ({type(e).__name__}); "
-                                      "a resposta continuará sem interrupção.")
+            _avisar_arize("detach", f"Falha ao encerrar span Arize ({type(e).__name__}); "
+                                    "a resposta continuará sem interrupção.")
 
 
 def _serializar_conteudo(valor) -> str | None:
@@ -176,14 +162,14 @@ def _serializar_conteudo(valor) -> str | None:
 
 
 def _definir_conteudo(span_atual, chave: str, valor) -> None:
-    if span_atual is None or not phoenix_conteudo_ativo():
+    if span_atual is None or not arize_conteudo_ativo():
         return
     try:
         conteudo = _serializar_conteudo(valor)
         if conteudo is not None:
             span_atual.set_attribute(chave, conteudo)
     except Exception as e:
-        _avisar_phoenix("conteudo", f"Falha ao registrar conteúdo de teste Phoenix ({type(e).__name__}).")
+        _avisar_arize("conteudo", f"Falha ao registrar conteúdo de teste Arize ({type(e).__name__}).")
 
 
 def definir_input(span_atual, valor) -> None:
@@ -215,8 +201,8 @@ def registrar(evento: dict) -> None:
 
 
 def registrar_avaliacao(benchmark: str, casos: int, metricas: dict[str, int | float | None]) -> None:
-    """Registra scores agregados no Phoenix local, sem exemplos individuais."""
-    if not phoenix_ativo():
+    """Registra scores agregados no Arize AX, sem exemplos individuais."""
+    if not arize_ativo():
         return
     atributos = {"prisma.eval.benchmark": benchmark, "prisma.eval.cases": casos}
     for nome, valor in metricas.items():

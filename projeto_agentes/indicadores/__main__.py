@@ -3,7 +3,7 @@ import json
 
 from comum import telemetria
 
-telemetria.iniciar_phoenix()
+telemetria.iniciar_arize()
 
 from indicadores import consultas
 from indicadores.series import SERIES

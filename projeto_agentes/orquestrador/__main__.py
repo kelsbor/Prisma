@@ -24,6 +24,8 @@ av.add_argument("--pausa", type=float, default=4.0,
                      "(padrão 4)")
 avp = sub.add_parser("avaliar-ponta-a-ponta", help="avalia respostas do orquestrador usando dados fictícios")
 avp.add_argument("--sem-juiz", action="store_true", help="omite o juiz LLM (avaliações ficam mais rápidas e baratas)")
+avp.add_argument("--banco-mock", action="store_true",
+                 help="adiciona 16 casos com gabaritos calculados no snapshot de agente-sql/prisma.db")
 avp.add_argument("--json", action="store_true")
 cu = sub.add_parser("custos", help="latência, tokens e custo do Gemini registrados pela telemetria")
 cu.add_argument("--dias", type=int, help="só os últimos N dias")
@@ -31,11 +33,10 @@ cu.add_argument("--json", action="store_true")
 args = ap.parse_args()
 
 if args.comando == "avaliar-ponta-a-ponta":
-    os.environ["PRISMA_PHOENIX_CONTEUDO"] = "1"
-    os.environ.setdefault("PRISMA_PHOENIX_PROJETO", "prisma-avaliacao")
+    os.environ["PRISMA_ARIZE_CONTEUDO"] = "1"
 else:
-    os.environ.pop("PRISMA_PHOENIX_CONTEUDO", None)
-telemetria.iniciar_phoenix()
+    os.environ.pop("PRISMA_ARIZE_CONTEUDO", None)
+telemetria.iniciar_arize()
 
 
 def mostrar(r: dict, completo: bool) -> None:
@@ -88,7 +89,9 @@ try:
         from orquestrador import avaliacao_ponta_a_ponta
         if not os.getenv("GOOGLE_API_KEY"):
             raise SystemExit("A avaliação usa o Gemini: coloque a GOOGLE_API_KEY no .env.")
-        r = avaliacao_ponta_a_ponta.avaliar(juiz_llm=not args.sem_juiz)
+        r = avaliacao_ponta_a_ponta.avaliar(
+            juiz_llm=not args.sem_juiz, banco_mock=args.banco_mock
+        )
         print(json.dumps(r, ensure_ascii=False, indent=2)) if args.json else avaliacao_ponta_a_ponta.imprimir(r)
         if not r["aceito"]:
             raise SystemExit(1)

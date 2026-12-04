@@ -20,11 +20,12 @@ def registro(tmp_path, monkeypatch):
     arquivo = tmp_path / "telemetria.jsonl"
     monkeypatch.setattr(telemetria, "arquivo", lambda: arquivo)
     monkeypatch.setattr(telemetria, "RAIZ", tmp_path / "sem-agente-sql" / "projeto_agentes")
-    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", None)
-    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", False)
-    monkeypatch.setattr(telemetria, "_PHOENIX_AVISOS", set())
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", None)
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", False)
+    monkeypatch.setattr(telemetria, "_ARIZE_AVISOS", set())
     for var in ("PRISMA_TELEMETRIA", "PRISMA_PRECO_ENTRADA_1M", "PRISMA_PRECO_SAIDA_1M",
-                "PRISMA_PHOENIX", "PRISMA_PHOENIX_ENDPOINT", "PRISMA_PHOENIX_PROJETO"):
+                "PRISMA_ARIZE", "PRISMA_ARIZE_CONTEUDO", "ARIZE_API_KEY", "ARIZE_SPACE_ID",
+                "ARIZE_PROJECT_NAME", "ARIZE_COLLECTOR_ENDPOINT", "ARIZE_REGION"):
         monkeypatch.delenv(var, raising=False)
     return arquivo
 
@@ -94,27 +95,32 @@ def test_telemetria_desligada(registro, monkeypatch):
     assert not registro.exists()
 
 
-def test_phoenix_desligado_nao_inicializa(registro):
-    assert not telemetria.iniciar_phoenix()
+def _mock_arize(monkeypatch, register):
+    arize = types.ModuleType("arize")
+    arize.__path__ = []
+    otel = types.ModuleType("arize.otel")
+    otel.register = register
+    arize.otel = otel
+    monkeypatch.setitem(sys.modules, "arize", arize)
+    monkeypatch.setitem(sys.modules, "arize.otel", otel)
+
+
+def test_arize_desligado_nao_inicializa(registro):
+    assert not telemetria.iniciar_arize()
     with telemetria.span("prisma.test") as span:
         assert span is None
 
 
-def test_phoenix_recusa_endpoint_externo(registro, monkeypatch):
+def test_arize_exige_chave_e_space_id(registro, monkeypatch):
     chamadas = []
-    phoenix = types.ModuleType("phoenix")
-    otel = types.ModuleType("phoenix.otel")
-    otel.register = lambda **kwargs: chamadas.append(kwargs)
-    phoenix.otel = otel
-    monkeypatch.setitem(sys.modules, "phoenix", phoenix)
-    monkeypatch.setitem(sys.modules, "phoenix.otel", otel)
-    monkeypatch.setenv("PRISMA_PHOENIX", "1")
-    monkeypatch.setenv("PRISMA_PHOENIX_ENDPOINT", "https://phoenix.example.com")
-    assert not telemetria.iniciar_phoenix()
+    _mock_arize(monkeypatch, lambda **kwargs: chamadas.append(kwargs))
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+    monkeypatch.setenv("ARIZE_API_KEY", "api-key-placeholder")
+    assert not telemetria.iniciar_arize()
     assert chamadas == []
 
 
-def test_phoenix_registra_conteudo_somente_no_modo_sintetico(registro, monkeypatch):
+def test_arize_configura_exporter_ax_e_conteudo_sintetico(registro, monkeypatch):
     spans = []
     registros = []
     instrumentacoes = []
@@ -141,10 +147,7 @@ def test_phoenix_registra_conteudo_somente_no_modo_sintetico(registro, monkeypat
         def instrument(self, **kwargs):
             instrumentacoes.append(kwargs)
 
-    phoenix = types.ModuleType("phoenix")
-    otel = types.ModuleType("phoenix.otel")
-    otel.register = lambda **kwargs: registros.append(kwargs) or Provider()
-    phoenix.otel = otel
+    _mock_arize(monkeypatch, lambda **kwargs: registros.append(kwargs) or Provider())
     openinference = types.ModuleType("openinference")
     openinference.__path__ = []
     instrumentation = types.ModuleType("openinference.instrumentation")
@@ -153,14 +156,14 @@ def test_phoenix_registra_conteudo_somente_no_modo_sintetico(registro, monkeypat
     langchain.LangChainInstrumentor = LangChainInstrumentor
     openinference.instrumentation = instrumentation
     instrumentation.langchain = langchain
-    monkeypatch.setitem(sys.modules, "phoenix", phoenix)
-    monkeypatch.setitem(sys.modules, "phoenix.otel", otel)
     monkeypatch.setitem(sys.modules, "openinference", openinference)
     monkeypatch.setitem(sys.modules, "openinference.instrumentation", instrumentation)
     monkeypatch.setitem(sys.modules, "openinference.instrumentation.langchain", langchain)
-    monkeypatch.setenv("PRISMA_PHOENIX", "1")
-    monkeypatch.setenv("PRISMA_PHOENIX_CONTEUDO", "1")
-    monkeypatch.setenv("PRISMA_PHOENIX_ENDPOINT", "http://127.0.0.1:6006")
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+    monkeypatch.setenv("PRISMA_ARIZE_CONTEUDO", "1")
+    monkeypatch.setenv("ARIZE_API_KEY", "api-key-placeholder")
+    monkeypatch.setenv("ARIZE_SPACE_ID", "space-id-placeholder")
+    monkeypatch.setenv("ARIZE_PROJECT_NAME", "prisma-test")
 
     telemetria.registrar_llm("orquestrador", "classificar", "gemini-x", "pergunta privada", 120,
                              types.SimpleNamespace(usage_metadata={"input_tokens": 25, "output_tokens": 8},
@@ -189,13 +192,19 @@ def test_phoenix_registra_conteudo_somente_no_modo_sintetico(registro, monkeypat
         "prisma.eval.routing_accuracy": 0.5,
         "openinference.span.kind": "CHAIN",
     }
-    assert registros[0]["endpoint"] == "http://127.0.0.1:6006/v1/traces"
-    assert registros[0]["protocol"] == "http/protobuf" and registros[0]["batch"]
+    assert registros[0] == {
+        "space_id": "space-id-placeholder",
+        "api_key": "api-key-placeholder",
+        "project_name": "prisma-test",
+        "batch": True,
+        "auto_instrument": False,
+        "verbose": False,
+    }
     assert registros[0]["auto_instrument"] is False
-    assert instrumentacoes == [{"tracer_provider": telemetria._PHOENIX_PROVIDER}]
+    assert instrumentacoes == [{"tracer_provider": telemetria._ARIZE_PROVIDER}]
 
 
-def test_phoenix_nao_registra_payload_sem_opt_in(registro, monkeypatch):
+def test_arize_nao_registra_payload_sem_opt_in(registro, monkeypatch):
     class Span:
         def __init__(self):
             self.atributos = {}
@@ -215,9 +224,9 @@ def test_phoenix_nao_registra_payload_sem_opt_in(registro, monkeypatch):
         def get_tracer(self, nome):
             return types.SimpleNamespace(start_as_current_span=lambda nome: Contexto())
 
-    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", Provider())
-    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", True)
-    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", Provider())
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", True)
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
 
     with telemetria.span("prisma.test") as trace:
         telemetria.definir_input(trace, "conteúdo sintético")
@@ -225,15 +234,13 @@ def test_phoenix_nao_registra_payload_sem_opt_in(registro, monkeypatch):
     assert "input.value" not in span.atributos
 
 
-def test_phoenix_indisponivel_nao_interrompe_chamada(registro, monkeypatch):
-    phoenix = types.ModuleType("phoenix")
-    otel = types.ModuleType("phoenix.otel")
-    otel.register = lambda **kwargs: types.SimpleNamespace(
+def test_arize_indisponivel_nao_interrompe_chamada(registro, monkeypatch):
+    _mock_arize(monkeypatch, lambda **kwargs: types.SimpleNamespace(
         get_tracer=lambda nome: (_ for _ in ()).throw(RuntimeError("indisponível")))
-    phoenix.otel = otel
-    monkeypatch.setitem(sys.modules, "phoenix", phoenix)
-    monkeypatch.setitem(sys.modules, "phoenix.otel", otel)
-    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+    )
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+    monkeypatch.setenv("ARIZE_API_KEY", "api-key-placeholder")
+    monkeypatch.setenv("ARIZE_SPACE_ID", "space-id-placeholder")
 
     with telemetria.span("prisma.test") as span:
         assert span is None
@@ -244,9 +251,9 @@ def test_falha_ao_iniciar_span_nao_interrompe_chamada(registro, monkeypatch):
         def start_as_current_span(self, nome):
             raise RuntimeError("exporter indisponível")
 
-    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
-    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", True)
-    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", True)
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
 
     with telemetria.span("prisma.test") as span:
         assert span is None
@@ -264,9 +271,9 @@ def test_falha_ao_encerrar_span_nao_interrompe_chamada(registro, monkeypatch):
         def start_as_current_span(self, nome):
             return Contexto()
 
-    monkeypatch.setattr(telemetria, "_PHOENIX_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
-    monkeypatch.setattr(telemetria, "_PHOENIX_TENTADO", True)
-    monkeypatch.setenv("PRISMA_PHOENIX", "1")
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", True)
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
 
     with telemetria.span("prisma.test"):
         pass
