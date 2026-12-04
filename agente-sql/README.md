@@ -12,8 +12,9 @@ O agente-sql lê o `.env` único do projeto (`projeto_agentes/.env`, ou o arquiv
    com o itemId de cada banco separado por vírgula) e a chave do Gemini (`GOOGLE_API_KEY`).
 2. O banco é o de `PRISMA_APP_DB` (padrão `~/.prisma/app/prisma.db`).
 
-Um `config.json` nesta pasta ainda tem prioridade sobre o `.env`, se existir (chaves `pluggy_client_id`,
-`pluggy_client_secret`, `pluggy_item_ids`, `gemini_api_key`, `gemini_model` e `banco`).
+O `.env` é a fonte única. Um `config.json` nesta pasta (o jeito antigo, com as chaves `pluggy_client_id`,
+`pluggy_client_secret`, `pluggy_item_ids`, `gemini_api_key`, `gemini_model` e `banco`) só é lido quando não
+existe `.env`, com um aviso.
 
 ## Gerar o banco
 
@@ -21,9 +22,18 @@ Um `config.json` nesta pasta ainda tem prioridade sobre o `.env`, se existir (ch
 python gerar_banco.py
 ```
 
-Cria o banco de `PRISMA_APP_DB` com as mesmas tabelas do app. Rodar de novo baixa tudo outra vez, mas só traz o que a Pluggy já sincronizou com o banco:
-conexões do Meu Pluggy são atualizadas no meu.pluggy.ai (ou pela sincronização automática). Se preferir usar o banco do celular,
-aponte `PRISMA_APP_DB` para o `prisma.db` copiado (junto com o `prisma.db-wal`, se existir).
+Cria o banco de `PRISMA_APP_DB`. Ordem da carga: `POST /auth`, `/categories`, `/items/{id}`, `/accounts`, `/bills` (só cartões; segue sem faturas se o conector não tiver) e `/v2/transactions`. Tudo é baixado antes de gravar; as tabelas da Pluggy são recriadas a cada carga e a `category_override` (recategorizações do usuário) é mantida. Rodar de novo só traz o que a Pluggy já sincronizou com o banco: conexões do Meu Pluggy são atualizadas no meu.pluggy.ai (ou pela sincronização automática).
+
+| Tabela | O que guarda |
+|---|---|
+| `category_dim` | árvore de categorias da Pluggy (até 3 níveis, `categoria_pai_id`) |
+| `item_dim` | cada conexão com um banco |
+| `account_dim` | contas e cartões, com saldo, fatura aberta e limites atuais |
+| `bill_fact` | faturas fechadas dos cartões |
+| `transaction_fact` | uma linha por transação ou parcela; `chave_estavel` não muda se a Pluggy recriar a transação |
+| `category_override` | categorias corrigidas pelo usuário (pela `chave_estavel`) |
+
+O agente só consulta as views: `vw_registers` (transações com as regras de gasto e categoria), `vw_contas`, `vw_faturas` e `vw_parcelamentos`. No cartão, a `vw_contas` traz a `fatura_fechada` (última fatura da `bill_fact`, a que vai ser paga) e a `fatura_aberta` (compras sem fatura até o próximo fechamento); o `balance` que a Pluggy manda para cartão não é o valor de nenhuma fatura e não é usado. As colunas são em português e diferem das tabelas do app Android, por isso o `prisma.db` copiado do celular não serve para o agente-sql.
 
 ## Rodar o agente
 
@@ -31,12 +41,17 @@ aponte `PRISMA_APP_DB` para o `prisma.db` copiado (junto com o `prisma.db-wal`, 
 python agente.py
 ```
 
-Fluxo (o "Agente Simples"):
+Fluxo (agente com ferramentas, function calling do Gemini):
 
-1. o Gemini recebe a descrição das tabelas e a pergunta, e devolve só o SQL;
-2. o SQL é executado com a proteção abaixo; se o banco recusar, o Gemini tem 1 chance de corrigir;
-3. o Gemini recebe a pergunta, o SQL e o resultado e redige a resposta;
-4. a resposta aparece na tela. Cada pergunta é independente: não há histórico.
+1. o Gemini recebe a descrição das views e a pergunta;
+2. antes de filtrar, ele descobre os valores exatos com as ferramentas de descoberta:
+   `listar_bancos`, `listar_itens` (contas e cartões), `listar_categorias` (com filtro, sem diferenciar acento)
+   e `buscar_descricao` (lojas, serviços e pessoas nas descrições). Elas devolvem só nomes, quantidades e
+   datas, nunca valores em R$;
+3. calcula com `executar_sql`, que passa pela proteção abaixo; se o SQL falhar ou vier vazio, ele corrige
+   ou investiga de novo;
+4. responde em texto. Limites: 8 rodadas com o Gemini e 3 erros de SQL; na última rodada ele é obrigado
+   a responder. Cada pergunta é independente: não há histórico.
 
 ### Proteção do SQL (`guardas.py`, só biblioteca padrão)
 
@@ -44,9 +59,9 @@ Fica aqui porque o SQL só existe dentro deste agente: quem executa é quem cons
 
 | Proteção | Como |
 |---|---|
-| Validação do SQL | o próprio SQLite confere cada leitura (`set_authorizer`): só `SELECT`/`WITH`, só `vw_registers`, `account_dim` e `item_dim` (a view pode ler as tabelas dela por dentro), sem `PRAGMA`, `ATTACH`, escrita, `sqlite_master` nem funções como `load_extension`; uma instrução por vez |
+| Validação do SQL | o próprio SQLite confere cada leitura (`set_authorizer`): só `SELECT`/`WITH`, só as views `vw_registers`, `vw_contas`, `vw_faturas` e `vw_parcelamentos` (as views leem as tabelas por dentro), sem `PRAGMA`, `ATTACH`, escrita, `sqlite_master` nem funções como `load_extension`; uma instrução por vez |
 | Execução | banco somente leitura (`mode=ro` e `query_only`), até 5 s e 200 linhas |
-| Correção | se o SQL for recusado ou falhar, o Gemini recebe o erro e tenta mais uma vez |
+| Correção | se o SQL for recusado ou falhar, o Gemini recebe o erro e corrige (até 3 erros) |
 
 O **filtro de entrada** (manipulação, "só finanças") e o **guardião** dos valores da resposta ficam no
 **orquestrador** (`projeto_agentes/orquestrador/guardas.py`), que é o ponto de entrada único. O guardião

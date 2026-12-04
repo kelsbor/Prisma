@@ -1,7 +1,7 @@
 """Prisma · Agente SQL (MCP).
 
 Responde perguntas sobre as transações do app (banco do celular / Pluggy) gerando SQL sobre a
-vw_registers e a account_dim com o Gemini. Mesmo fluxo do agente.py, exposto como ferramenta MCP.
+vw_registers, vw_contas, vw_faturas e vw_parcelamentos com o Gemini. Mesmo fluxo do agente.py, exposto como ferramenta MCP.
 
     python servidor_mcp.py          # servidor MCP via stdio (orquestrador, Claude Desktop/Code, VS Code)
 """

@@ -1,8 +1,8 @@
 """Configuração do agente-sql.
 
-Ordem: 1) config.json nesta pasta (o jeito original); 2) o .env ÚNICO do projeto
-(../projeto_agentes/.env, ou o arquivo em PRISMA_ENV_FILE) e as variáveis de ambiente.
-Assim o agente-sql usa a mesma chave do Gemini e o mesmo banco do app que o resto do Prisma.
+Fonte única: o .env do projeto (../projeto_agentes/.env, ou o arquivo em PRISMA_ENV_FILE) e as variáveis
+de ambiente. Assim o agente-sql usa a mesma chave do Gemini e o mesmo banco que o resto do Prisma.
+O config.json nesta pasta (o jeito antigo) só é lido quando não existe .env, e avisa que está sendo usado.
 
 Variáveis do .env usadas:
   GOOGLE_API_KEY, GEMINI_MODEL                     -> gemini_api_key, gemini_model
@@ -13,6 +13,7 @@ Variáveis do .env usadas:
 
 import json
 import os
+import sys
 from pathlib import Path
 
 PASTA = Path(__file__).parent
@@ -30,10 +31,12 @@ def _ler_env(arquivo: Path) -> dict:
 
 
 def carregar() -> dict:
-    arquivo_json = PASTA / "config.json"
-    if arquivo_json.exists():
-        return json.loads(arquivo_json.read_text(encoding="utf-8"))
     env_file = Path(os.getenv("PRISMA_ENV_FILE") or PASTA.parent / "projeto_agentes" / ".env").expanduser()
+    arquivo_json = PASTA / "config.json"
+    if not env_file.exists() and arquivo_json.exists():
+        print(f"(usando {arquivo_json.name}: crie o .env do projeto em {env_file} para ter uma configuração só)",
+              file=sys.stderr)
+        return json.loads(arquivo_json.read_text(encoding="utf-8"))
     env = {**_ler_env(env_file), **{k: v for k, v in os.environ.items() if v}}   # o ambiente tem prioridade
     banco = env.get("PRISMA_APP_DB") or str(Path.home() / ".prisma" / "app" / "prisma.db")
     return {
@@ -42,5 +45,6 @@ def carregar() -> dict:
         "pluggy_client_id": env.get("PLUGGY_CLIENT_ID", ""),
         "pluggy_client_secret": env.get("PLUGGY_CLIENT_SECRET", ""),
         "pluggy_item_ids": [i.strip() for i in env.get("PLUGGY_ITEM_IDS", "").split(",") if i.strip()],
-        "banco": str(Path(banco).expanduser()),
+        # caminho relativo vale a partir da pasta do .env, como no resto do Prisma (comum/config.py)
+        "banco": str((env_file.parent / Path(banco).expanduser()).resolve()),
     }

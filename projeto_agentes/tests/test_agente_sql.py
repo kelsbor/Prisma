@@ -80,7 +80,9 @@ def test_download_da_pluggy_e_compatibilidade(agente_sql, monkeypatch):
     assert linhas["t1"] == ("entrada", 0, 4500.0)
     assert linhas["t2"][0] == "transferencia" and linhas["t2"][1] == 0          # fatura não conta como gasto
     assert linhas["t3"][0] == "gasto" and linhas["t3"][1] == 48.7
-    assert con.execute("SELECT balanceCents FROM account_dim WHERE type='CREDIT'").fetchone()[0] == 82000
+    assert con.execute("SELECT saldo_centavos FROM account_dim WHERE tipo='CREDIT'").fetchone()[0] == 82000
+    assert con.execute("SELECT fatura_fechada, limite_disponivel, limite_usado FROM vw_contas "
+                       "WHERE tipo_conta='cartao'").fetchone() == (None, 4180.0, 820.0)      # sem /bills: sem fatura
     con.close()
 
     from consultas import motor                                                # o Agente de Consultas lê o banco gerado
