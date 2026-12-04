@@ -1,8 +1,8 @@
 """Configuração do agente-sql.
 
-Fonte única: o .env do projeto (../projeto_agentes/.env, ou o arquivo em PRISMA_ENV_FILE) e as variáveis
-de ambiente. Assim o agente-sql usa a mesma chave do Gemini e o mesmo banco que o resto do Prisma.
-O config.json nesta pasta (o jeito antigo) só é lido quando não existe .env, e avisa que está sendo usado.
+Ordem: 1) config.json nesta pasta (o jeito original); 2) o .env ÚNICO do projeto
+(../projeto_agentes/.env, ou o arquivo em PRISMA_ENV_FILE) e as variáveis de ambiente.
+Assim o agente-sql usa a mesma chave do Gemini e o mesmo banco do app que o resto do Prisma.
 
 Variáveis do .env usadas:
   GOOGLE_API_KEY, GEMINI_MODEL                     -> gemini_api_key, gemini_model
@@ -31,20 +31,27 @@ def _ler_env(arquivo: Path) -> dict:
 
 
 def carregar() -> dict:
-    env_file = Path(os.getenv("PRISMA_ENV_FILE") or PASTA.parent / "projeto_agentes" / ".env").expanduser()
     arquivo_json = PASTA / "config.json"
-    if not env_file.exists() and arquivo_json.exists():
-        print(f"(usando {arquivo_json.name}: crie o .env do projeto em {env_file} para ter uma configuração só)",
-              file=sys.stderr)
-        return json.loads(arquivo_json.read_text(encoding="utf-8"))
+    env_file = Path(os.getenv("PRISMA_ENV_FILE") or PASTA.parent / "projeto_agentes" / ".env").expanduser()
     env = {**_ler_env(env_file), **{k: v for k, v in os.environ.items() if v}}   # o ambiente tem prioridade
-    banco = env.get("PRISMA_APP_DB") or str(Path.home() / ".prisma" / "app" / "prisma.db")
-    return {
-        "gemini_api_key": env.get("GOOGLE_API_KEY", ""),
-        "gemini_model": env.get("GEMINI_MODEL") or "gemini-flash-lite-latest",
-        "pluggy_client_id": env.get("PLUGGY_CLIENT_ID", ""),
-        "pluggy_client_secret": env.get("PLUGGY_CLIENT_SECRET", ""),
-        "pluggy_item_ids": [i.strip() for i in env.get("PLUGGY_ITEM_IDS", "").split(",") if i.strip()],
-        # caminho relativo vale a partir da pasta do .env, como no resto do Prisma (comum/config.py)
-        "banco": str((env_file.parent / Path(banco).expanduser()).resolve()),
-    }
+    pasta_dados = Path(env.get("PRISMA_DIR") or Path.home() / ".prisma").expanduser()
+    banco = Path(env.get("PRISMA_APP_DB") or pasta_dados / "app" / "prisma.db").expanduser()
+    configuracao = json.loads(arquivo_json.read_text(encoding="utf-8")) if arquivo_json.exists() else {}
+    banco_legado = configuracao.get("banco")
+    if banco_legado:
+        caminho_legado = Path(banco_legado).expanduser()
+        if not caminho_legado.is_absolute():
+            caminho_legado = PASTA / caminho_legado
+        if caminho_legado.resolve() != banco.resolve():
+            print("[agente-sql] Ignorando 'banco' de config.json para usar o banco compartilhado "
+                  f"PRISMA_APP_DB: {banco}.", file=sys.stderr, flush=True)
+    configuracao.update({
+        "gemini_api_key": env.get("GOOGLE_API_KEY") or configuracao.get("gemini_api_key", ""),
+        "gemini_model": env.get("GEMINI_MODEL") or configuracao.get("gemini_model") or "gemini-flash-lite-latest",
+        "pluggy_client_id": env.get("PLUGGY_CLIENT_ID") or configuracao.get("pluggy_client_id", ""),
+        "pluggy_client_secret": env.get("PLUGGY_CLIENT_SECRET") or configuracao.get("pluggy_client_secret", ""),
+        "pluggy_item_ids": ([i.strip() for i in env["PLUGGY_ITEM_IDS"].split(",") if i.strip()]
+                            if env.get("PLUGGY_ITEM_IDS") else configuracao.get("pluggy_item_ids", [])),
+        "banco": str(Path(banco).expanduser()),
+    })
+    return configuracao

@@ -284,8 +284,11 @@ def construir(classificador=None, redator=None, consultar=None, checkpointer=Non
 
     async def consultar_agente(pedido: dict) -> dict:
         t = telemetria.Cronometro()
-        r = await consultar(pedido["destino"], pedido["pergunta"], pedido.get("indicadores"),
-                            pedido.get("usar_meus_dados", False))
+        with telemetria.span("prisma.agent", {"prisma.agent.destination": pedido["destino"]}) as trace:
+            r = await consultar(pedido["destino"], pedido["pergunta"], pedido.get("indicadores"),
+                                pedido.get("usar_meus_dados", False))
+            if trace:
+                trace.set_attribute("prisma.agent.success", r.ok)
         return {"resultados": [r.como_dict()], "tempos": {f"agente_{pedido['destino']}": t.ms()}}
 
     async def sintetizar(estado: Estado) -> dict:
@@ -355,26 +358,41 @@ class Orquestrador:
         self.grafo = construir(**kwargs)
 
     async def perguntar(self, pergunta: str, conversa_id: str = "padrao", hoje: date | None = None) -> dict:
-        t = telemetria.Cronometro()
-        estado = await self.grafo.ainvoke(
-            {"pergunta": pergunta, "hoje": (hoje or date.today()).isoformat()},
-            {"configurable": {"thread_id": conversa_id}},
-        )
-        c = estado.get("classificacao") or {}
-        # Telemetria sem conteúdo: só tempos, rota, destinos e guardião (nem a pergunta nem a resposta).
-        telemetria.registrar({
-            "tipo": "pergunta", "ms_total": t.ms(), "tempos": estado.get("tempos") or {},
-            "rota": estado.get("rota") or "", "destinos": c.get("destinos", []),
-            "guardiao": {r["destino"]: r.get("detalhes", {}).get("guardiao") for r in estado.get("conferidos") or []
-                         if r.get("detalhes", {}).get("guardiao")},
-            "conversa": hashlib.sha1(conversa_id.encode()).hexdigest()[:8], "tamanho_pergunta": len(pergunta),
-            "modelo": MODELO_LLM, "prompt_classificar": telemetria.versao_prompt(PROMPT_CLASSIFICAR),
-        })
-        return {
-            "resposta": estado["resposta"],
-            "rota": estado.get("rota") or "",
-            "destinos": c.get("destinos", []),
-            "pergunta_autonoma": c.get("pergunta_autonoma"),
-            "agentes": [{"destino": r["destino"], "ok": r["ok"], **r.get("detalhes", {})}
-                        for r in estado.get("conferidos") or []],
-        }
+        with telemetria.span("prisma.request") as trace:
+            t = telemetria.Cronometro()
+            estado = await self.grafo.ainvoke(
+                {"pergunta": pergunta, "hoje": (hoje or date.today()).isoformat()},
+                {"configurable": {"thread_id": conversa_id}},
+            )
+            c = estado.get("classificacao") or {}
+            resultados = estado.get("conferidos") or []
+            guardiao = {r["destino"]: r.get("detalhes", {}).get("guardiao") for r in resultados
+                        if r.get("detalhes", {}).get("guardiao")}
+            duracao = t.ms()
+            rota = estado.get("rota") or ""
+            destinos = c.get("destinos", [])
+            if trace:
+                trace.set_attribute("prisma.request.route", rota)
+                trace.set_attribute("prisma.request.destinations", destinos)
+                trace.set_attribute("prisma.request.duration_ms", duracao)
+                trace.set_attribute("prisma.guardrail.checked", len(guardiao))
+                trace.set_attribute("prisma.guardrail.discarded",
+                                    sum(status == "descartado" for status in guardiao.values()))
+                if guardiao:
+                    trace.set_attribute("prisma.guardrail.numeric_grounding_rate",
+                                        sum(status == "ok" for status in guardiao.values()) / len(guardiao))
+            # Telemetria local sem conteúdo: pergunta e resposta não são gravadas neste JSONL.
+            telemetria.registrar({
+                "tipo": "pergunta", "ms_total": duracao, "tempos": estado.get("tempos") or {},
+                "rota": rota, "destinos": destinos, "guardiao": guardiao,
+                "conversa": hashlib.sha1(conversa_id.encode()).hexdigest()[:8], "tamanho_pergunta": len(pergunta),
+                "modelo": MODELO_LLM, "prompt_classificar": telemetria.versao_prompt(PROMPT_CLASSIFICAR),
+            })
+            return {
+                "resposta": estado["resposta"],
+                "rota": rota,
+                "destinos": destinos,
+                "pergunta_autonoma": c.get("pergunta_autonoma"),
+                "agentes": [{"destino": r["destino"], "ok": r["ok"], **r.get("detalhes", {})}
+                            for r in resultados],
+            }

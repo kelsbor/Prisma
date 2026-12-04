@@ -1,6 +1,10 @@
 import argparse
 import json
 
+from comum import telemetria
+
+telemetria.iniciar_phoenix()
+
 ap = argparse.ArgumentParser(prog="python -m consultas", description="Prisma · Agente de Consultas (PrismaAPP)")
 sub = ap.add_subparsers(dest="comando")
 sv = sub.add_parser("servidor", help="servidor MCP (stdio; com --http, serviço local)")

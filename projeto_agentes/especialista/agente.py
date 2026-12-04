@@ -45,6 +45,17 @@ Regras:
 
 
 def perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[str] | None = None) -> dict:
+    with telemetria.span("prisma.specialist.request") as trace:
+        saida = _perguntar(pergunta, resumo_mes, indicadores)
+        if trace:
+            trace.set_attribute("prisma.specialist.generated", saida.get("gerado_por") == "gemini")
+            trace.set_attribute("prisma.specialist.sources", len(saida.get("fontes") or []))
+            evidencias = saida.get("evidencias") or {}
+            trace.set_attribute("prisma.specialist.retrieved", len(evidencias.get("trechos") or saida.get("trechos") or []))
+        return saida
+
+
+def _perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[str] | None = None) -> dict:
     inicio = time.monotonic()
     try:
         todos = rag.buscar(pergunta)
