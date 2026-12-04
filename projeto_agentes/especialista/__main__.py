@@ -2,6 +2,10 @@ import argparse
 import asyncio
 import json
 
+from comum import telemetria
+
+telemetria.iniciar_phoenix()
+
 from especialista import agente, dados, rag
 from especialista.app import mcp
 

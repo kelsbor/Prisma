@@ -1,6 +1,10 @@
 import argparse
 import json
 
+from comum import telemetria
+
+telemetria.iniciar_phoenix()
+
 from indicadores import consultas
 from indicadores.series import SERIES
 

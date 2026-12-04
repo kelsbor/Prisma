@@ -95,12 +95,18 @@ def resumo(periodo: str | None = None, hoje: date | None = None) -> dict:
             "GROUP BY 1 ORDER BY 2 DESC", (inicio_90, hoje)).fetchall()
         futuras = con.execute("SELECT COALESCE(SUM(valor_gasto), 0), COUNT(*) FROM vw_registers "
                               "WHERE data > ? AND valor_gasto > 0", (hoje,)).fetchone()
-        try:
+        try:                                              # banco do agente-sql (colunas em português)
             contas = con.execute(
-                "SELECT trim(name), type, ROUND(balanceCents / 100.0, 2), ROUND(creditLimitCents / 100.0, 2), "
-                "ROUND(availableLimitCents / 100.0, 2) FROM account_dim").fetchall()
-        except sqlite3.OperationalError:                  # banco copiado do celular, sem account_dim
-            contas = []
+                "SELECT conta, CASE tipo_conta WHEN 'cartao' THEN 'CREDIT' ELSE 'BANK' END, "
+                "ROUND(COALESCE(saldo, fatura_fechada), 2), ROUND(limite_total, 2), ROUND(limite_disponivel, 2) "
+                "FROM vw_contas").fetchall()
+        except sqlite3.OperationalError:
+            try:                                          # banco copiado do celular (tabelas do app)
+                contas = con.execute(
+                    "SELECT trim(name), type, ROUND(balanceCents / 100.0, 2), ROUND(creditLimitCents / 100.0, 2), "
+                    "ROUND(availableLimitCents / 100.0, 2) FROM account_dim").fetchall()
+            except sqlite3.OperationalError:              # sem tabela de contas
+                contas = []
 
     def conta(nome, tipo, saldo, limite, disponivel):
         c = {"conta": nome, "tipo": "cartão" if tipo == "CREDIT" else "conta", "saldo_ou_fatura": saldo}

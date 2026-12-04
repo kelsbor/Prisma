@@ -20,6 +20,7 @@ from pathlib import Path
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+from comum import telemetria
 from comum.config import DATA_DIR, RAIZ, log
 
 PASTA_BASE = Path(os.getenv("PRISMA_BASE") or RAIZ / "base_conhecimento").expanduser()
@@ -276,6 +277,18 @@ def indexar(refazer: bool = False) -> dict:
 
 def buscar(pergunta: str, k: int = 4) -> list[dict]:
     """Os k trechos mais parecidos com a pergunta, com fonte, página e nota (0 a 1)."""
-    achados = _abrir().similarity_search_with_relevance_scores(pergunta, k=k)
-    return [{"fonte": d.metadata["fonte"], "pagina": d.metadata["pagina"], "nota": round(n, 3),
-             "arquivo": d.metadata.get("arquivo", ""), "texto": d.page_content} for d, n in achados]
+    with telemetria.span("prisma.rag.retrieval", {"prisma.rag.k": k,
+                                                  "prisma.rag.embedding_mode": MODO_EMBEDDINGS}) as trace:
+        try:
+            achados = _abrir().similarity_search_with_relevance_scores(pergunta, k=k)
+        except Exception:
+            if trace:
+                trace.set_attribute("prisma.rag.success", False)
+            raise
+        if trace:
+            trace.set_attribute("prisma.rag.success", True)
+            trace.set_attribute("prisma.rag.results", len(achados))
+            if achados:
+                trace.set_attribute("prisma.rag.top_score", round(achados[0][1], 3))
+        return [{"fonte": d.metadata["fonte"], "pagina": d.metadata["pagina"], "nota": round(n, 3),
+                 "arquivo": d.metadata.get("arquivo", ""), "texto": d.page_content} for d, n in achados]

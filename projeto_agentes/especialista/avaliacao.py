@@ -15,6 +15,7 @@ de arquivos da base que respondem; vazio = fora do tema).
 import json
 from pathlib import Path
 
+from comum import telemetria
 from especialista import rag
 
 ARQUIVO = Path(__file__).with_name("perguntas_teste.jsonl")
@@ -53,7 +54,7 @@ def avaliar(k: int = 4, perguntas: list[dict] | None = None) -> dict:
                            "topo": f"{achados[0]['fonte']}, p. {achados[0]['pagina']}" if achados else None})
     do_tema = [li for li in linhas if li["tema"]]
     n = len(do_tema) or 1
-    return {
+    resultado = {
         "modo_embeddings": rag.MODO_EMBEDDINGS, "k": k,
         "modelo": rag.MODELO_EMBEDDING if rag.MODO_EMBEDDINGS in ("local", "gemini") else "sem modelo",
         "perguntas_do_tema": len(do_tema), "perguntas_fora_do_tema": len(linhas) - len(do_tema),
@@ -66,6 +67,11 @@ def avaliar(k: int = 4, perguntas: list[dict] | None = None) -> dict:
         "nota_minima_atual": float(__import__("os").getenv("PRISMA_NOTA_MINIMA") or 0.5),
         "linhas": linhas,
     }
+    telemetria.registrar_avaliacao("rag", len(linhas), {
+        "retrieval_hit_at_k": resultado[f"acerto@{k}"],
+        "retrieval_mrr": resultado["mrr"],
+    })
+    return resultado
 
 
 def imprimir(r: dict) -> None:

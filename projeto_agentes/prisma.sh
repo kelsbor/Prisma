@@ -16,6 +16,7 @@
 #   ./prisma.sh indicadores juros                  juros médios do Banco Central
 #   ./prisma.sh orquestrador chat                  conversa com todos os agentes (só finanças)
 #   ./prisma.sh orquestrador avaliar               mede o roteamento do orquestrador (usa o Gemini)
+#   ./prisma.sh orquestrador avaliar-ponta-a-ponta avalia respostas com dados fictícios (usa o Gemini)
 #   ./prisma.sh orquestrador custos [--dias 7]     latência, tokens e custo do Gemini (telemetria)
 #   ./prisma.sh app [parar] assistente do PrismaAPP (porta 8010), com o mesmo .env
 #   ./prisma.sh testes      roda os testes
