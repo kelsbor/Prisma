@@ -100,3 +100,90 @@ def test_avaliacao_da_busca(monkeypatch):
     assert r["notas_acertos"] == [0.7, 0.9] and r["notas_fora_do_tema"] == [0.3, 0.3]
     assert 0.3 < r["nota_minima_sugerida"] <= 0.7                      # separa acertos de fora do tema
     assert len(avaliacao.carregar()) >= 20                               # o conjunto de perguntas do projeto
+
+
+def test_resumo_usa_o_ultimo_mes_quando_o_atual_esta_vazio(banco_app):
+    r = dados.resumo(hoje=date(2026, 11, 1))                            # dia 1º: novembro ainda sem lançamentos
+    assert r["periodo"] == "2026-10" and "2026-11" in r["observacao"]
+    assert r["gastos"] == 349.5
+
+
+def test_resumo_aponta_onde_economizar(tmp_path, monkeypatch):
+    import sqlite3
+    from conftest import COLUNAS
+    linhas = []
+    for mes in ("08", "09", "10"):                                      # assinatura todo mês + delivery
+        linhas.append((f"n{mes}", f"2026-{mes}-05", 2026, int(mes), "NETFLIX", "Netflix", -5590, -55.9, "x",
+                       "Streaming", 0, None, "gasto", 55.9, 0, "Cartão", "cartao", "Banco X", 0, None, None))
+        for k in range(4):
+            linhas.append((f"i{mes}{k}", f"2026-{mes}-1{k}", 2026, int(mes), "IFOOD", "iFood", -6000, -60.0, "y",
+                           "Delivery", 0, None, "gasto", 60.0, 0, "Cartão", "cartao", "Banco X", 0, None, None))
+    linhas.append(("p1", "2027-01-10", 2027, 1, "TV 3/10", "Loja", -20000, -200.0, "z", "Eletrônicos", 0, None,
+                   "gasto", 200.0, 0, "Cartão", "cartao", "Banco X", 0, 3, 10))
+    caminho = tmp_path / "prisma.db"
+    con = sqlite3.connect(caminho)
+    con.execute(f"CREATE TABLE base ({COLUNAS})")
+    con.executemany(f"INSERT INTO base VALUES ({', '.join('?' * 21)})", linhas)
+    con.execute("CREATE VIEW vw_registers AS SELECT * FROM base")
+    con.execute("CREATE TABLE account_dim (id, itemId, type, name, balanceCents, creditLimitCents, availableLimitCents)")
+    con.execute("INSERT INTO account_dim VALUES ('k1', 'i1', 'CREDIT', 'Cartão', 80000, 80000, 0)")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(dados, "BANCO_APP", caminho)
+
+    r = dados.resumo(hoje=date(2026, 10, 31))
+    u = r["ultimos_90_dias"]
+    assert u["onde_mais_gasta"][0]["categoria"] == "Delivery" and u["onde_mais_gasta"][0]["total"] == 720.0
+    assert u["estabelecimentos"][0]["onde"] == "iFood" and u["estabelecimentos"][0]["compras"] == 12
+    assert {g["onde"] for g in r["gastos_recorrentes"]} >= {"Netflix", "iFood"}
+    ifood = next(g for g in r["gastos_recorrentes"] if g["onde"] == "iFood")
+    assert ifood["media_por_mes"] == 240.0 and ifood["compras"] == 12   # 4 pedidos de R$ 60 por mês, não R$ 60
+    assert r["parcelas_futuras"] == {"total": 200.0, "quantidade": 1}
+    assert r["contas"][0]["uso_do_limite_pct"] == 100.0                 # cartão no limite
+
+
+def test_dados_formatados_para_o_gemini_e_o_guardiao(banco_app):
+    from especialista.formato import formatar
+    from orquestrador import guardas
+    r = dados.resumo("2026-10", hoje=date(2026, 11, 18))
+    texto = formatar(r)
+    assert "entradas R$ 5.000,00" in texto and "gastos R$ 349,50" in texto
+    assert "uso do limite 16,4%" in texto and "Parcelas futuras: R$ 50,00" in texto
+    evidencias = guardas.coletar_evidencias(r, texto)
+    assert guardas.fundamentado("Você gastou R$ 349,50 e já usa 16,4% do limite.", evidencias)
+    assert not guardas.fundamentado("Você gastou R$ 349.50 no mês.", evidencias)   # formato errado é descartado
+    assert formatar({"erro": "sem banco"}).startswith("(indisponíveis")
+
+
+def test_resumo_mostra_juros_e_tarifas(tmp_path, monkeypatch):
+    import sqlite3
+    from conftest import COLUNAS
+    from especialista.formato import formatar
+    linhas = [("j1", "2026-10-25", 2026, 10, "JUROS CHEQUE ESPECIAL", None, -1990, -19.9, "18010000",
+               "Juros do cheque especial", 0, None, "gasto", 19.9, 0, "Conta", "conta", "Banco X", 0, None, None),
+              ("j2", "2026-10-26", 2026, 10, "IOF ADICIONAL", None, -310, -3.1, "x", "Impostos", 0, None,
+               "gasto", 3.1, 0, "Conta", "conta", "Banco X", 0, None, None)]
+    caminho = tmp_path / "prisma.db"
+    con = sqlite3.connect(caminho)
+    con.execute(f"CREATE TABLE base ({COLUNAS})")
+    con.executemany(f"INSERT INTO base VALUES ({', '.join('?' * 21)})", linhas)
+    con.execute("CREATE VIEW vw_registers AS SELECT * FROM base")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(dados, "BANCO_APP", caminho)
+    r = dados.resumo(hoje=date(2026, 10, 31))
+    assert r["juros_e_tarifas_90_dias"]["total"] == 23.0
+    assert "Juros e tarifas pagos (90 dias): R$ 23,00" in formatar(r)
+
+
+def test_dados_ficticios_para_testes_com_usuarios(tmp_path, monkeypatch):
+    import sys
+    from demo.__main__ import gerar
+    banco = gerar(tmp_path / "demo" / "prisma.db", hoje=date(2026, 12, 9))
+    for nome in ("gerar_banco", "configuracao"):                       # o gerador importa o agente-sql
+        sys.modules.pop(nome, None)
+    monkeypatch.setattr(dados, "BANCO_APP", banco)
+    r = dados.resumo(hoje=date(2026, 12, 9))
+    assert r["entradas"] == 3200.0 and r["juros_e_tarifas_90_dias"]["total"] > 0
+    assert r["parcelas_futuras"]["quantidade"] > 0 and r["contas"][1]["uso_do_limite_pct"] == 93.0
+    assert r["ultimos_90_dias"]["estabelecimentos"]                       # há onde apontar economia

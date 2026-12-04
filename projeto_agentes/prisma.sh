@@ -8,12 +8,15 @@
 #   ./prisma.sh logs [agente]  acompanha os logs (indicadores, especialista ou consultas)
 #   ./prisma.sh env         mostra a configuração única (.env), sem expor segredos
 #   ./prisma.sh pluggy      baixa contas e transações da Pluggy (Open Finance) para o banco local
+#   ./prisma.sh demo        dados fictícios para demonstração e testes com usuários (~/.prisma/demo)
 #   ./prisma.sh indexar     atualiza o índice da base de conhecimento (Gemini ou modelo local)
 #   ./prisma.sh especialista perguntar "pergunta" [--com-dados]
 #   ./prisma.sh consultas perguntar "pergunta"     perguntas sobre os gastos, com SQL validado
 #   ./prisma.sh sql "pergunta"                     agente-sql da equipe (inclui saldo, fatura e limite)
 #   ./prisma.sh indicadores juros                  juros médios do Banco Central
 #   ./prisma.sh orquestrador chat                  conversa com todos os agentes (só finanças)
+#   ./prisma.sh orquestrador avaliar               mede o roteamento do orquestrador (usa o Gemini)
+#   ./prisma.sh orquestrador custos [--dias 7]     latência, tokens e custo do Gemini (telemetria)
 #   ./prisma.sh app [parar] assistente do PrismaAPP (porta 8010), com o mesmo .env
 #   ./prisma.sh testes      roda os testes
 #   ./prisma.sh liberar     derruba agentes do Prisma que ocupam as portas (ex.: de outra pasta)
@@ -398,6 +401,7 @@ case "${1:-iniciar}" in
   testes)    preparar; INDICADORES_URL="" "$PY" -m pytest ;;
   app)       preparar; app_servidor "${2:-}" ;;
   pluggy)    preparar; agente_sql_pluggy ;;
+  demo)      preparar; "$PY" -m demo ;;
   sql)       preparar; agente_sql_perguntar "${2:-}" ;;
   env)       preparar >/dev/null; mostrar_env ;;
   especialista|indicadores|consultas)
@@ -410,6 +414,6 @@ case "${1:-iniciar}" in
     saudavel indicadores || unset INDICADORES_URL       # sem os serviços no ar, o orquestrador abre os agentes por stdio
     saudavel especialista && export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
     shift; "$PY" -m orquestrador "$@" ;;
-  ajuda|help|-h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *)         sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  ajuda|help|-h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)         sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

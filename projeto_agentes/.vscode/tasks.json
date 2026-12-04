@@ -196,6 +196,114 @@
       }
     },
     {
+      "label": "Orquestrador: conversar (chat)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "chat"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "chat"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Orquestrador: perguntar com detalhes (--json)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "perguntar",
+        "${input:pergunta}",
+        "--json"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "perguntar",
+          "${input:pergunta}",
+          "--json"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Orquestrador: avaliar o roteamento (MLOps)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "avaliar"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "avaliar"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Orquestrador: latência, tokens e custo (MLOps)",
+      "type": "shell",
+      "command": "./prisma.sh",
+      "args": [
+        "orquestrador",
+        "custos"
+      ],
+      "windows": {
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}\\prisma.ps1",
+          "orquestrador",
+          "custos"
+        ]
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
       "label": "Especialista: perguntar com os meus dados",
       "type": "shell",
       "command": "./prisma.sh",

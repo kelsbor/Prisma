@@ -21,7 +21,8 @@ Um `config.json` nesta pasta ainda tem prioridade sobre o `.env`, se existir (ch
 python gerar_banco.py
 ```
 
-Cria o banco de `PRISMA_APP_DB` com as mesmas tabelas do app. Se preferir usar o banco do celular,
+Cria o banco de `PRISMA_APP_DB` com as mesmas tabelas do app. Rodar de novo baixa tudo outra vez, mas só traz o que a Pluggy já sincronizou com o banco:
+conexões do Meu Pluggy são atualizadas no meu.pluggy.ai (ou pela sincronização automática). Se preferir usar o banco do celular,
 aponte `PRISMA_APP_DB` para o `prisma.db` copiado (junto com o `prisma.db-wal`, se existir).
 
 ## Rodar o agente
@@ -36,6 +37,10 @@ Fluxo (o "Agente Simples"):
 2. o SQL é executado com a proteção abaixo; se o banco recusar, o Gemini tem 1 chance de corrigir;
 3. o Gemini recebe a pergunta, o SQL e o resultado e redige a resposta;
 4. a resposta aparece na tela. Cada pergunta é independente: não há histórico.
+
+Perguntas mensais como “quanto gastei com mercado em setembro de 2026?” usam a categoria
+(“Mercado” ou “Supermercado”), não o texto da descrição ou o nome do estabelecimento. Esse caso
+tem consulta e resposta determinísticas para evitar variação entre chamadas ao Gemini.
 
 ### Proteção do SQL (`guardas.py`, só biblioteca padrão)
 

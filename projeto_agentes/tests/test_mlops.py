@@ -1,0 +1,158 @@
+"""MLOps: telemetria (latência, tokens, custo, versão do prompt, sem conteúdo) e avaliação do roteamento.
+Sem internet: o classificador, o redator e os agentes são falsos."""
+
+import asyncio
+import json
+import sqlite3
+import types
+
+import pytest
+
+from comum import telemetria
+from orquestrador import avaliacao, grafo
+from orquestrador.agentes import Resultado
+from orquestrador.grafo import Classificacao, Orquestrador
+
+
+@pytest.fixture
+def registro(tmp_path, monkeypatch):
+    arquivo = tmp_path / "telemetria.jsonl"
+    monkeypatch.setattr(telemetria, "arquivo", lambda: arquivo)
+    monkeypatch.setattr(telemetria, "RAIZ", tmp_path / "sem-agente-sql" / "projeto_agentes")
+    for var in ("PRISMA_TELEMETRIA", "PRISMA_PRECO_ENTRADA_1M", "PRISMA_PRECO_SAIDA_1M"):
+        monkeypatch.delenv(var, raising=False)
+    return arquivo
+
+
+def _eventos(arquivo):
+    return [json.loads(li) for li in arquivo.read_text(encoding="utf-8").splitlines()]
+
+
+def _orquestrador():
+    async def classificar(pergunta, historico, hoje):
+        return Classificacao(escopo="financas", pergunta_autonoma=pergunta, destinos=["dados"])
+
+    async def consultar(destino, pergunta, pedido=None, usar_meus_dados=False):
+        return Resultado(destino, True, "Você gastou R$ 10,00.", evidencias=[[[10.0]]], alternativa="dados")
+
+    async def redigir(pergunta, respostas):
+        return ""
+    return Orquestrador(classificador=classificar, redator=redigir, consultar=consultar)
+
+
+def test_pergunta_registra_tempos_sem_conteudo(registro):
+    asyncio.run(_orquestrador().perguntar("quanto gastei com farmácia?", "conversa-1"))
+    (e,) = _eventos(registro)
+    assert e["tipo"] == "pergunta" and e["rota"] == "agentes" and e["destinos"] == ["dados"]
+    assert set(e["tempos"]) == {"classificar", "agente_dados", "sintetizar"} and e["ms_total"] >= 0
+    assert e["guardiao"] == {"dados": "ok"} and e["prompt_classificar"] == telemetria.versao_prompt(grafo.PROMPT_CLASSIFICAR)
+    texto = registro.read_text(encoding="utf-8")
+    assert "farmácia" not in texto and "R$ 10,00" not in texto and "conversa-1" not in texto   # nada de conteúdo
+
+
+def test_chamada_ao_llm_com_tokens_e_resumo_com_custo(registro, monkeypatch):
+    msg = types.SimpleNamespace(usage_metadata={"input_tokens": 1200, "output_tokens": 300})
+    telemetria.registrar_llm("especialista", "redigir", "gemini-x", "PROMPT v1", 850, msg)
+    telemetria.registrar_llm("especialista", "redigir", "gemini-x", "PROMPT v2", 1150, msg)
+    telemetria.registrar_llm("orquestrador", "classificar", "gemini-x", "C", 400, ok=False, erro="Timeout")
+    asyncio.run(_orquestrador().perguntar("quanto gastei?"))
+
+    r = telemetria.resumo()
+    esp = r["gemini"]["especialista/redigir"]
+    assert esp["chamadas"] == 2 and esp["tokens_entrada"] == 2400 and esp["tokens_saida"] == 600
+    assert len(esp["prompt_versoes"]) == 2                       # o prompt mudou: duas versões no registro
+    assert r["gemini"]["orquestrador/classificar"]["falhas"] == 1
+    assert r["perguntas"] == 1 and r["custo_total_usd"] is None  # sem preço no .env, sem custo inventado
+
+    monkeypatch.setenv("PRISMA_PRECO_ENTRADA_1M", "0.10")
+    monkeypatch.setenv("PRISMA_PRECO_SAIDA_1M", "0.40")
+    r = telemetria.resumo()
+    assert r["custo_total_usd"] == pytest.approx(2400 / 1e6 * 0.10 + 600 / 1e6 * 0.40)
+    telemetria.imprimir(r)
+
+
+def test_resumo_inclui_metricas_do_agente_sql(registro, tmp_path, monkeypatch):
+    pasta = tmp_path / "repo" / "agente-sql"
+    pasta.mkdir(parents=True)
+    with sqlite3.connect(pasta / "metricas.db") as con:
+        con.execute("CREATE TABLE operacoes (componente, iniciado_em, duracao_ms, resultado, tokens_entrada, tokens_saida)")
+        con.execute("INSERT INTO operacoes VALUES ('agente', '2026-12-01T10:00:00+00:00', 2000, 'sucesso', 900, 100)")
+        con.execute("INSERT INTO operacoes VALUES ('juiz', '2026-12-01T10:00:00+00:00', 500, 'sucesso', 50, 5)")
+    monkeypatch.setattr(telemetria, "RAIZ", tmp_path / "repo" / "projeto_agentes")
+    r = telemetria.resumo()
+    assert r["agente_sql"]["operacoes"] == 1 and r["tokens_total"] == {"entrada": 900, "saida": 100}
+
+
+def test_telemetria_desligada(registro, monkeypatch):
+    monkeypatch.setenv("PRISMA_TELEMETRIA", "0")
+    asyncio.run(_orquestrador().perguntar("quanto gastei?"))
+    assert not registro.exists()
+
+
+def test_avaliacao_do_roteamento():
+    respostas = {
+        "Quanto gastei?": Classificacao(escopo="financas", pergunta_autonoma="x", destinos=["dados"]),
+        "Onde economizar?": Classificacao(escopo="financas", pergunta_autonoma="x", destinos=["dados", "conceitos"],
+                                          usar_meus_dados=True),
+        "Receita de bolo": Classificacao(escopo="financas", pergunta_autonoma="x", destinos=[]),
+        "Oi": RuntimeError("cota esgotada"),
+    }
+
+    async def classificar(pergunta, historico, hoje):
+        r = respostas[pergunta]
+        if isinstance(r, Exception):
+            raise r
+        return r
+    casos = [{"pergunta": "Quanto gastei?", "escopo": "financas", "destinos": ["dados"]},
+             {"pergunta": "Onde economizar?", "escopo": "financas", "destinos": ["conceitos"], "usar_meus_dados": True},
+             {"pergunta": "Receita de bolo", "escopo": "fora_do_escopo", "destinos": []},
+             {"pergunta": "Oi", "escopo": "conversa", "destinos": []}]
+    r = asyncio.run(avaliacao.avaliar(casos, classificar))
+    assert r["casos"] == 4 and r["acerto_total"] == 0.25 and r["falhas_de_execucao"] == 1
+    assert r["acerto_usar_meus_dados"] == 1.0
+    assert [li["ok"] for li in r["linhas"]] == [True, False, False, False]
+    avaliacao.imprimir(r)
+    assert len(avaliacao.carregar()) >= 20                          # os casos do projeto
+
+
+class _GeminiFalso:
+    """Imita o ChatGoogleGenerativeAI: devolve texto e usage_metadata, ou o formato include_raw."""
+
+    def __init__(self, *a, **k):
+        self.estruturado = None
+
+    def with_structured_output(self, esquema, include_raw=False):
+        assert include_raw                                   # o classificador precisa do raw para ler os tokens
+        self.estruturado = esquema
+        return self
+
+    def _msg(self, texto):
+        return types.SimpleNamespace(text=texto, usage_metadata={"input_tokens": 700, "output_tokens": 40})
+
+    async def ainvoke(self, entrada):
+        if self.estruturado:
+            parsed = self.estruturado(escopo="financas", pergunta_autonoma="x", destinos=["dados"])
+            return {"raw": self._msg(""), "parsed": parsed, "parsing_error": None}
+        return self._msg("junto")
+
+    def invoke(self, prompt):
+        return self._msg("Resposta do Especialista.")
+
+
+def test_chamadas_reais_registram_tokens(registro, monkeypatch):
+    import langchain_google_genai
+    from especialista import agente
+    monkeypatch.setenv("GOOGLE_API_KEY", "falsa")
+    monkeypatch.setattr(grafo, "_llm", lambda: _GeminiFalso())
+    monkeypatch.setattr(langchain_google_genai, "ChatGoogleGenerativeAI", _GeminiFalso)
+    monkeypatch.setattr(agente.rag, "buscar", lambda p, k=4: [])
+
+    c = asyncio.run(grafo.classificador_gemini()("quanto gastei?", "", "2026-12-01"))
+    assert c.destinos == ["dados"]
+    assert asyncio.run(grafo.redator_gemini()("p", "r")) == "junto"
+    assert agente.perguntar("o que é rotativo?")["gerado_por"] == "gemini"
+
+    eventos = {(e["componente"], e["etapa"]): e for e in _eventos(registro)}
+    assert set(eventos) == {("orquestrador", "classificar"), ("orquestrador", "sintetizar"), ("especialista", "redigir")}
+    assert all(e["tokens_entrada"] == 700 and e["tokens_saida"] == 40 and e["ok"] for e in eventos.values())
+    assert eventos[("especialista", "redigir")]["prompt_versao"] == telemetria.versao_prompt(agente.PROMPT)

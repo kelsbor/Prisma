@@ -117,13 +117,15 @@ def consultas():
 
 def arquitetura():
     d = Diagrama("arquitetura", "Arquitetura do Prisma",
-                 "A Pluggy (Open Finance) alimenta, pelo agente-sql, um banco local somente leitura. Três agentes MCP "
-                 "locais: Consultas responde com SQL validado sobre esse banco, Especialista explica com RAG e usa o "
-                 "resumo do mês e o Agente de Indicadores (Banco Central). O assistente do PrismaAPP atende o app.", 620)
+                 "A pessoa fala com o Orquestrador (LangGraph), que chama em paralelo o agente-sql (seus dados), o "
+                 "Especialista (RAG) e o Indicadores (Banco Central), por MCP, e confere todo R$ e % antes de responder. "
+                 "A Pluggy alimenta, pelo agente-sql, um banco local somente leitura. O Consultas e o assistente do "
+                 "PrismaAPP atendem o terminal e o app.", 620)
     d.caixa(40, 30, 210, "Pluggy", "Open Finance", "ex")
     d.caixa(395, 30, 210, "Pessoa", "terminal, VS Code ou app")
     d.caixa(750, 30, 210, "Gemini", "texto e SQL · opcional", "ex")
     d.caixa(40, 140, 210, "agente-sql", "./prisma.sh pluggy", "nt")
+    d.caixa(395, 140, 210, "Orquestrador", "LangGraph · guardião", "ag")
     d.caixa(750, 140, 210, "PrismaAPP", "app Android", "ex")
     d.grupo(20, 228, 960, 120, "serviços locais")
     d.caixa(40, 270, 200, "Consultas", "8006 · SQL validado", "ag")
@@ -137,8 +139,11 @@ def arquitetura():
     d.seta((145, 86), (145, 136))
     d.seta((40, 168), (26, 168), (26, 438), (36, 438))
     d.rotulo(34, 214, "grava", "start", fundo=True)
-    d.seta((420, 86), (420, 266))
-    d.seta((460, 270), (460, 118), (855, 118), (855, 90), tracejada=True)
+    d.seta((500, 86), (500, 136))
+    d.seta((395, 168), (254, 168))
+    d.seta((460, 196), (460, 266))
+    d.seta((560, 196), (560, 266))
+    d.seta((605, 158), (690, 158), (690, 58), (746, 58), tracejada=True)
     d.seta((140, 326), (140, 406))
     d.rotulo(148, 372, "só leitura", "start")
     d.seta((300, 326), (300, 370), (220, 370), (220, 406))

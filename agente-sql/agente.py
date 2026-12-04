@@ -1,7 +1,10 @@
+import calendar
 import json
+import re
 import sqlite3
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from contextlib import nullcontext
@@ -14,6 +17,16 @@ from metricas import MetricasExecucao
 
 PASTA = Path(__file__).parent
 CONFIG = carregar()   # config.json, ou o .env único do projeto (veja configuracao.py)
+
+MESES = {nome: numero for numero, nome in enumerate(
+    ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro",
+     "outubro", "novembro", "dezembro"), 1)}
+MESES_POR_NUMERO = ("", "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+                    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+PERGUNTA_GASTOS_MERCADO = re.compile(
+    r"quanto\s+(?:eu\s+)?gastei\s+(?:com|no|na categoria)\s+(?:super)?mercado\s+"
+    r"(?:em|no mes de)\s+([a-z]+)\s+de\s+(\d{4})[?.!]*"
+)
 
 TABELAS = """
 Use SOMENTE estas fontes:
@@ -214,6 +227,39 @@ def gerar_e_executar(pergunta, hoje, metricas, log_detalhes=True):
     return sql, None, erro
 
 
+def _consulta_gastos_mercado(pergunta: str, hoje: date) -> tuple[str, str] | None:
+    normalizada = unicodedata.normalize("NFKD", pergunta.casefold())
+    normalizada = "".join(c for c in normalizada if not unicodedata.combining(c))
+    normalizada = re.sub(r"\s+", " ", normalizada).strip()
+    correspondencia = PERGUNTA_GASTOS_MERCADO.fullmatch(normalizada)
+    if not correspondencia:
+        return None
+
+    mes = MESES.get(correspondencia.group(1))
+    if mes is None:
+        return None
+    ano = int(correspondencia.group(2))
+    try:
+        inicio = date(ano, mes, 1)
+        fim = date(ano, mes, calendar.monthrange(ano, mes)[1])
+    except ValueError:
+        return None
+
+    sql = (
+        "SELECT COALESCE(ROUND(SUM(valor_gasto), 2), 0) AS total_gasto, COUNT(*) AS compras "
+        "FROM vw_registers "
+        f"WHERE data BETWEEN '{inicio.isoformat()}' AND '{fim.isoformat()}' "
+        f"AND data <= '{hoje.isoformat()}' "
+        "AND valor_gasto > 0 AND lower(categoria) LIKE '%mercado%'"
+    )
+    periodo = f"{MESES_POR_NUMERO[mes]} de {ano}"
+    return sql, periodo
+
+
+def _formatar_reais(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def responder_detalhado(pergunta, hoje=None, log_detalhes=True):
     """Faz o fluxo completo e devolve resposta, SQL, dados e status (é o que o servidor MCP usa).
 
@@ -223,6 +269,20 @@ def responder_detalhado(pergunta, hoje=None, log_detalhes=True):
     hoje = hoje or date.today()
     metricas = MetricasExecucao()
     try:
+        consulta_categoria = _consulta_gastos_mercado(pergunta, hoje)
+        if consulta_categoria:
+            sql, periodo = consulta_categoria
+            resultado = executar_sql(sql, metricas)
+            total, compras = resultado["linhas"][0]
+            if compras:
+                unidade = "compra" if compras == 1 else "compras"
+                resposta = (f"Em {periodo}, você gastou {_formatar_reais(total)} com mercado, "
+                            f"em {compras} {unidade}.")
+            else:
+                resposta = f"Não encontrei gastos na categoria Mercado em {periodo}."
+            metricas.finalizar("sucesso")
+            return {"resposta": resposta, "sql": sql, "dados": resultado, "status": "sucesso"}
+
         sql, resultado, erro = gerar_e_executar(pergunta, hoje, metricas, log_detalhes)
         if resultado is None:
             metricas.finalizar("erro_sql")
