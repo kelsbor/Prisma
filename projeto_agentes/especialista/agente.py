@@ -45,6 +45,23 @@ Regras:
 
 
 def perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[str] | None = None) -> dict:
+    with telemetria.span("prisma.specialist.request", tipo="AGENT") as trace:
+        telemetria.definir_input(trace, {
+            "pergunta": pergunta,
+            "resumo_mes": resumo_mes,
+            "indicadores": indicadores or [],
+        })
+        saida = _perguntar(pergunta, resumo_mes, indicadores)
+        if trace:
+            trace.set_attribute("prisma.specialist.generated", saida.get("gerado_por") == "gemini")
+            trace.set_attribute("prisma.specialist.sources", len(saida.get("fontes") or []))
+            evidencias = saida.get("evidencias") or {}
+            trace.set_attribute("prisma.specialist.retrieved", len(evidencias.get("trechos") or saida.get("trechos") or []))
+        telemetria.definir_output(trace, saida)
+        return saida
+
+
+def _perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[str] | None = None) -> dict:
     inicio = time.monotonic()
     try:
         todos = rag.buscar(pergunta)
@@ -69,9 +86,10 @@ def perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[s
             resposta = llm.invoke(prompt)
         except Exception as e:
             telemetria.registrar_llm("especialista", "redigir", MODELO_LLM, PROMPT, t.ms(), ok=False,
-                                     erro=type(e).__name__)
+                                     erro=type(e).__name__, conteudo_entrada=prompt)
             raise
-        telemetria.registrar_llm("especialista", "redigir", MODELO_LLM, PROMPT, t.ms(), resposta)
+        telemetria.registrar_llm("especialista", "redigir", MODELO_LLM, PROMPT, t.ms(), resposta,
+                                 conteudo_entrada=prompt)
         saida = {"resposta": str(resposta.text), "fontes": fontes, "gerado_por": "gemini"}
     except Exception as e:  # sem chave, sem internet, cota esgotada: devolve os trechos para a pessoa ler
         saida = {"resposta": "Não consegui gerar a resposta agora. Estes são os trechos mais próximos da sua pergunta.",

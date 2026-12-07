@@ -13,10 +13,10 @@ import sqlite3
 
 MAX_SQL = 4000
 
-# Fontes que o SQL pode consultar diretamente.
-FONTES_PERMITIDAS = {"vw_registers", "account_dim", "item_dim"}
-# Tabelas que a view vw_registers lê por dentro (liberadas só quando a leitura vem da view).
-INTERNAS_DA_VIEW = {"transaction_fact", "category_dim", "category_override", "account_dim", "item_dim"}
+# Fontes que o SQL pode consultar diretamente: só as views, que já trazem as regras de negócio.
+FONTES_PERMITIDAS = {"vw_registers", "vw_contas", "vw_faturas", "vw_parcelamentos"}
+# Tabelas que as views leem por dentro (liberadas só quando a leitura vem de uma view).
+INTERNAS_DA_VIEW = {"transaction_fact", "bill_fact", "category_dim", "category_override", "account_dim", "item_dim"}
 FUNCOES_PROIBIDAS = {"load_extension", "readfile", "writefile", "edit", "fts3_tokenizer"}
 
 
@@ -54,7 +54,7 @@ def instalar_autorizador(banco: sqlite3.Connection) -> list[str]:
                 recusas.append("não use outro banco")
                 return sqlite3.SQLITE_DENY
             tabela = (arg1 or "").lower()
-            if tabela in FONTES_PERMITIDAS or (origem == "vw_registers" and tabela in INTERNAS_DA_VIEW):
+            if tabela in FONTES_PERMITIDAS or (origem in FONTES_PERMITIDAS and tabela in INTERNAS_DA_VIEW):
                 return sqlite3.SQLITE_OK
             recusas.append(f"a tabela {arg1} não pode ser consultada; use só "
                            + ", ".join(sorted(FONTES_PERMITIDAS)))

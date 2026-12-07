@@ -20,6 +20,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+from comum import telemetria
 from comum.config import RAIZ
 
 SRC_APP = Path(os.getenv("PRISMA_APP_AGENT_SRC") or RAIZ.parent / "PrismaAPP" / "agent" / "src").expanduser()
@@ -121,6 +122,18 @@ def _modelos():
 
 
 def perguntar(pergunta: str, gerador=None, redator=None, hoje: date | None = None) -> dict:
+    with telemetria.span("prisma.sql_agent.request", tipo="AGENT") as trace:
+        telemetria.definir_input(trace, pergunta)
+        resultado = _perguntar(pergunta, gerador, redator, hoje)
+        if trace:
+            trace.set_attribute("prisma.sql_agent.status", resultado.get("status", "unknown"))
+            trace.set_attribute("prisma.sql_agent.rows", resultado.get("total_linhas", 0))
+            trace.set_attribute("prisma.sql_agent.truncated", resultado.get("truncado", False))
+        telemetria.definir_output(trace, resultado)
+        return resultado
+
+
+def _perguntar(pergunta: str, gerador=None, redator=None, hoje: date | None = None) -> dict:
     guard, schemas = biblioteca_do_app()
     hoje = hoje or date.today()
     entrada = guard.verificar_pergunta(pergunta)

@@ -35,10 +35,11 @@
 {"pergunta": "Quanto vou pagar de parcelas em dezembro de 2026?", "sql": "SELECT ROUND(SUM(valor_gasto), 2) AS total FROM vw_registers WHERE ano = 2026 AND mes = 12", "fatos": {"total": "brl"}}
 {"pergunta": "Quantas transações até hoje ainda estão pendentes, sem lançamento?", "sql": "SELECT COUNT(*) AS n FROM vw_registers WHERE pendente = 1 AND data <= '2026-11-25'", "fatos": {"n": "contagem"}}
 {"pergunta": "Quantos estornos eu tive até hoje e qual o valor total deles?", "sql": "SELECT COUNT(*) AS n, ROUND(SUM(valor), 2) AS total FROM vw_registers WHERE tipo = 'estorno' AND data <= '2026-11-25'", "fatos": {"n": "contagem", "total": "brl"}}
-{"pergunta": "Qual é o saldo atual da minha conta do Santander?", "sql": "SELECT ROUND(balanceCents / 100.0, 2) AS saldo FROM account_dim WHERE type = 'BANK' AND name LIKE '%Santander%'", "fatos": {"saldo": "brl"}}
-{"pergunta": "Qual é a soma dos saldos das minhas contas, sem contar os cartões?", "sql": "SELECT ROUND(SUM(balanceCents) / 100.0, 2) AS saldo FROM account_dim WHERE type = 'BANK'", "fatos": {"saldo": "brl"}}
-{"pergunta": "Qual é o valor da fatura atual do cartão platinum?", "sql": "SELECT ROUND(balanceCents / 100.0, 2) AS fatura FROM account_dim WHERE trim(name) = 'platinum'", "fatos": {"fatura": "brl"}}
-{"pergunta": "Qual é o limite total do cartão platinum?", "sql": "SELECT ROUND(creditLimitCents / 100.0, 2) AS limite FROM account_dim WHERE trim(name) = 'platinum'", "fatos": {"limite": "brl"}}
-{"pergunta": "Quanto tenho de limite disponível no cartão platinum?", "sql": "SELECT ROUND(availableLimitCents / 100.0, 2) AS disponivel FROM account_dim WHERE trim(name) = 'platinum'", "fatos": {"disponivel": "brl"}}
-{"pergunta": "Quantas contas bancárias e quantos cartões de crédito eu tenho cadastrados?", "sql": "SELECT type, COUNT(*) AS n FROM account_dim GROUP BY type", "fatos": {"n": "contagem"}}
-{"pergunta": "Em quais bancos estão as minhas contas e cartões?", "sql": "SELECT DISTINCT i.bankName FROM account_dim a JOIN item_dim i ON i.id = a.itemId", "fatos": {"bankName": "texto"}}
+{"pergunta": "Qual é o saldo atual da minha conta do Santander?", "sql": "SELECT ROUND(saldo, 2) AS saldo FROM vw_contas WHERE tipo_conta = 'conta' AND conta LIKE '%Santander%'", "fatos": {"saldo": "brl"}}
+{"pergunta": "Qual é a soma dos saldos das minhas contas, sem contar os cartões?", "sql": "SELECT ROUND(SUM(saldo), 2) AS saldo FROM vw_contas WHERE tipo_conta = 'conta'", "fatos": {"saldo": "brl"}}
+{"pergunta": "Qual é o valor da fatura atual do cartão platinum?", "sql": "SELECT ROUND(fatura_fechada, 2) AS fatura FROM vw_contas WHERE conta = 'platinum'", "fatos": {"fatura": "brl"}}
+{"pergunta": "Quanto já gastei na fatura aberta do cartão platinum?", "sql": "SELECT ROUND(fatura_aberta, 2) AS aberta FROM vw_contas WHERE conta = 'platinum'", "fatos": {"aberta": "brl"}}
+{"pergunta": "Qual é o limite total do cartão platinum?", "sql": "SELECT ROUND(limite_total, 2) AS limite FROM vw_contas WHERE conta = 'platinum'", "fatos": {"limite": "brl"}}
+{"pergunta": "Quanto tenho de limite disponível no cartão platinum?", "sql": "SELECT ROUND(limite_disponivel, 2) AS disponivel FROM vw_contas WHERE conta = 'platinum'", "fatos": {"disponivel": "brl"}}
+{"pergunta": "Quantas contas bancárias e quantos cartões de crédito eu tenho cadastrados?", "sql": "SELECT tipo_conta, COUNT(*) AS n FROM vw_contas GROUP BY tipo_conta", "fatos": {"n": "contagem"}}
+{"pergunta": "Em quais bancos estão as minhas contas e cartões?", "sql": "SELECT DISTINCT banco FROM vw_contas", "fatos": {"banco": "texto"}}

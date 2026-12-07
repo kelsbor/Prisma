@@ -12,8 +12,9 @@ O agente-sql lê o `.env` único do projeto (`projeto_agentes/.env`, ou o arquiv
    com o itemId de cada banco separado por vírgula) e a chave do Gemini (`GOOGLE_API_KEY`).
 2. O banco é o de `PRISMA_APP_DB` (padrão `~/.prisma/app/prisma.db`).
 
-Um `config.json` nesta pasta ainda tem prioridade sobre o `.env`, se existir (chaves `pluggy_client_id`,
-`pluggy_client_secret`, `pluggy_item_ids`, `gemini_api_key`, `gemini_model` e `banco`).
+Um `config.json` nesta pasta ainda pode fornecer credenciais antigas, mas o banco é sempre compartilhado:
+`PRISMA_APP_DB` no `.env` é prioritário; sem ele, o padrão é `~/.prisma/app/prisma.db`. O campo `banco`
+do `config.json` é ignorado para evitar que o agente-sql leia um arquivo diferente dos outros agentes.
 
 ## Gerar o banco
 

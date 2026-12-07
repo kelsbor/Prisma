@@ -4,6 +4,7 @@ Sem internet: o classificador, o redator e os agentes são falsos."""
 import asyncio
 import json
 import sqlite3
+import sys
 import types
 
 import pytest
@@ -19,7 +20,12 @@ def registro(tmp_path, monkeypatch):
     arquivo = tmp_path / "telemetria.jsonl"
     monkeypatch.setattr(telemetria, "arquivo", lambda: arquivo)
     monkeypatch.setattr(telemetria, "RAIZ", tmp_path / "sem-agente-sql" / "projeto_agentes")
-    for var in ("PRISMA_TELEMETRIA", "PRISMA_PRECO_ENTRADA_1M", "PRISMA_PRECO_SAIDA_1M"):
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", None)
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", False)
+    monkeypatch.setattr(telemetria, "_ARIZE_AVISOS", set())
+    for var in ("PRISMA_TELEMETRIA", "PRISMA_PRECO_ENTRADA_1M", "PRISMA_PRECO_SAIDA_1M",
+                "PRISMA_ARIZE", "PRISMA_ARIZE_CONTEUDO", "ARIZE_API_KEY", "ARIZE_SPACE_ID",
+                "ARIZE_PROJECT_NAME", "ARIZE_COLLECTOR_ENDPOINT", "ARIZE_REGION"):
         monkeypatch.delenv(var, raising=False)
     return arquivo
 
@@ -89,6 +95,190 @@ def test_telemetria_desligada(registro, monkeypatch):
     assert not registro.exists()
 
 
+def _mock_arize(monkeypatch, register):
+    arize = types.ModuleType("arize")
+    arize.__path__ = []
+    otel = types.ModuleType("arize.otel")
+    otel.register = register
+    arize.otel = otel
+    monkeypatch.setitem(sys.modules, "arize", arize)
+    monkeypatch.setitem(sys.modules, "arize.otel", otel)
+
+
+def test_arize_desligado_nao_inicializa(registro):
+    assert not telemetria.iniciar_arize()
+    with telemetria.span("prisma.test") as span:
+        assert span is None
+
+
+def test_arize_exige_chave_e_space_id(registro, monkeypatch):
+    chamadas = []
+    _mock_arize(monkeypatch, lambda **kwargs: chamadas.append(kwargs))
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+    monkeypatch.setenv("ARIZE_API_KEY", "api-key-placeholder")
+    assert not telemetria.iniciar_arize()
+    assert chamadas == []
+
+
+def test_arize_configura_exporter_ax_e_conteudo_sintetico(registro, monkeypatch):
+    spans = []
+    registros = []
+    instrumentacoes = []
+
+    class Span:
+        def __init__(self, nome):
+            self.nome, self.atributos = nome, {}
+
+        def __enter__(self):
+            spans.append(self)
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def set_attribute(self, chave, valor):
+            self.atributos[chave] = valor
+
+    class Provider:
+        def get_tracer(self, nome):
+            return types.SimpleNamespace(start_as_current_span=Span)
+
+    class LangChainInstrumentor:
+        def instrument(self, **kwargs):
+            instrumentacoes.append(kwargs)
+
+    _mock_arize(monkeypatch, lambda **kwargs: registros.append(kwargs) or Provider())
+    openinference = types.ModuleType("openinference")
+    openinference.__path__ = []
+    instrumentation = types.ModuleType("openinference.instrumentation")
+    instrumentation.__path__ = []
+    langchain = types.ModuleType("openinference.instrumentation.langchain")
+    langchain.LangChainInstrumentor = LangChainInstrumentor
+    openinference.instrumentation = instrumentation
+    instrumentation.langchain = langchain
+    monkeypatch.setitem(sys.modules, "openinference", openinference)
+    monkeypatch.setitem(sys.modules, "openinference.instrumentation", instrumentation)
+    monkeypatch.setitem(sys.modules, "openinference.instrumentation.langchain", langchain)
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+    monkeypatch.setenv("PRISMA_ARIZE_CONTEUDO", "1")
+    monkeypatch.setenv("ARIZE_API_KEY", "api-key-placeholder")
+    monkeypatch.setenv("ARIZE_SPACE_ID", "space-id-placeholder")
+    monkeypatch.setenv("ARIZE_PROJECT_NAME", "prisma-test")
+
+    telemetria.registrar_llm("orquestrador", "classificar", "gemini-x", "pergunta privada", 120,
+                             types.SimpleNamespace(usage_metadata={"input_tokens": 25, "output_tokens": 8},
+                                                   content="resposta sintética"),
+                             conteudo_entrada="pergunta sintética")
+    telemetria.registrar_avaliacao("roteamento", 2, {"routing_accuracy": 0.5, "texto": "conteúdo privado"})
+
+    assert [s.nome for s in spans] == ["prisma.llm.call", "prisma.evaluation"]
+    assert spans[0].atributos == {
+        "prisma.llm.component": "orquestrador",
+        "prisma.llm.stage": "classificar",
+        "prisma.llm.model": "gemini-x",
+        "prisma.llm.prompt_version": telemetria.versao_prompt("pergunta privada"),
+        "prisma.llm.duration_ms": 120,
+        "prisma.llm.success": True,
+        "prisma.llm.input_tokens": 25,
+        "prisma.llm.output_tokens": 8,
+        "openinference.span.kind": "LLM",
+        "input.value": "pergunta sintética",
+        "output.value": "resposta sintética",
+    }
+    assert "conteúdo privado" not in repr(spans[1].atributos)
+    assert spans[1].atributos == {
+        "prisma.eval.benchmark": "roteamento",
+        "prisma.eval.cases": 2,
+        "prisma.eval.routing_accuracy": 0.5,
+        "openinference.span.kind": "CHAIN",
+    }
+    assert registros[0] == {
+        "space_id": "space-id-placeholder",
+        "api_key": "api-key-placeholder",
+        "project_name": "prisma-test",
+        "batch": True,
+        "auto_instrument": False,
+        "verbose": False,
+    }
+    assert registros[0]["auto_instrument"] is False
+    assert instrumentacoes == [{"tracer_provider": telemetria._ARIZE_PROVIDER}]
+
+
+def test_arize_nao_registra_payload_sem_opt_in(registro, monkeypatch):
+    class Span:
+        def __init__(self):
+            self.atributos = {}
+
+        def set_attribute(self, chave, valor):
+            self.atributos[chave] = valor
+
+    span = Span()
+    class Contexto:
+        def __enter__(self):
+            return span
+
+        def __exit__(self, *args):
+            return False
+
+    class Provider:
+        def get_tracer(self, nome):
+            return types.SimpleNamespace(start_as_current_span=lambda nome: Contexto())
+
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", Provider())
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", True)
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+
+    with telemetria.span("prisma.test") as trace:
+        telemetria.definir_input(trace, "conteúdo sintético")
+
+    assert "input.value" not in span.atributos
+
+
+def test_arize_indisponivel_nao_interrompe_chamada(registro, monkeypatch):
+    _mock_arize(monkeypatch, lambda **kwargs: types.SimpleNamespace(
+        get_tracer=lambda nome: (_ for _ in ()).throw(RuntimeError("indisponível")))
+    )
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+    monkeypatch.setenv("ARIZE_API_KEY", "api-key-placeholder")
+    monkeypatch.setenv("ARIZE_SPACE_ID", "space-id-placeholder")
+
+    with telemetria.span("prisma.test") as span:
+        assert span is None
+
+
+def test_falha_ao_iniciar_span_nao_interrompe_chamada(registro, monkeypatch):
+    class Tracer:
+        def start_as_current_span(self, nome):
+            raise RuntimeError("exporter indisponível")
+
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", True)
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+
+    with telemetria.span("prisma.test") as span:
+        assert span is None
+
+
+def test_falha_ao_encerrar_span_nao_interrompe_chamada(registro, monkeypatch):
+    class Contexto:
+        def __enter__(self):
+            return object()
+
+        def __exit__(self, *args):
+            raise RuntimeError("erro de contexto")
+
+    class Tracer:
+        def start_as_current_span(self, nome):
+            return Contexto()
+
+    monkeypatch.setattr(telemetria, "_ARIZE_PROVIDER", types.SimpleNamespace(get_tracer=lambda nome: Tracer()))
+    monkeypatch.setattr(telemetria, "_ARIZE_TENTADO", True)
+    monkeypatch.setenv("PRISMA_ARIZE", "1")
+
+    with telemetria.span("prisma.test"):
+        pass
+
+
 def test_avaliacao_do_roteamento():
     respostas = {
         "Quanto gastei?": Classificacao(escopo="financas", pergunta_autonoma="x", destinos=["dados"]),
@@ -107,12 +297,63 @@ def test_avaliacao_do_roteamento():
              {"pergunta": "Onde economizar?", "escopo": "financas", "destinos": ["conceitos"], "usar_meus_dados": True},
              {"pergunta": "Receita de bolo", "escopo": "fora_do_escopo", "destinos": []},
              {"pergunta": "Oi", "escopo": "conversa", "destinos": []}]
-    r = asyncio.run(avaliacao.avaliar(casos, classificar))
-    assert r["casos"] == 4 and r["acerto_total"] == 0.25 and r["falhas_de_execucao"] == 1
+    r = asyncio.run(avaliacao.avaliar(casos, classificar, pausa=0))
+    # a falha de execução ("Oi") fica fora das porcentagens: 1 acerto em 3 casos que rodaram
+    assert r["casos"] == 4 and r["casos_avaliados"] == 3 and r["falhas_de_execucao"] == 1
+    assert r["acerto_total"] == 0.333 and r["acerto_escopo"] == 0.667
+    assert r["falhas"] == [{"pergunta": "Oi", "erro": "RuntimeError: cota esgotada"}]
     assert r["acerto_usar_meus_dados"] == 1.0
-    assert [li["ok"] for li in r["linhas"]] == [True, False, False, False]
+    assert [li["ok"] for li in r["linhas"]] == [True, False, False, None]
     avaliacao.imprimir(r)
     assert len(avaliacao.carregar()) >= 20                          # os casos do projeto
+
+
+def test_avaliacao_espera_entre_casos_e_repete_apos_429():
+    """1ª chamada dá 429 com retryDelay; a 2ª pergunta dá 429 sem retryDelay até esgotar as tentativas.
+    A espera é falsa: só anota os segundos, então o teste não dorme."""
+    esperas = []
+
+    async def esperar(s):
+        esperas.append(s)
+
+    chamadas = {"Quanto gastei?": 0, "Oi": 0}
+    erro_com_prazo = RuntimeError("429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'details': [{'@type': "
+                                  "'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '23s'}]}}")
+
+    async def classificar(pergunta, historico, hoje):
+        chamadas[pergunta] += 1
+        if pergunta == "Quanto gastei?":
+            if chamadas[pergunta] == 1:
+                raise erro_com_prazo
+            return Classificacao(escopo="financas", pergunta_autonoma="x", destinos=["dados"])
+        raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")
+    casos = [{"pergunta": "Quanto gastei?", "escopo": "financas", "destinos": ["dados"]},
+             {"pergunta": "Oi", "escopo": "conversa", "destinos": []}]
+    r = asyncio.run(avaliacao.avaliar(casos, classificar, pausa=4, esperar=esperar))
+    # 23 s do retryDelay, 4 s de pausa entre os casos, 3 × 30 s (padrão) nas novas tentativas do "Oi"
+    assert esperas == [23.0, 4, 30.0, 30.0, 30.0]
+    assert chamadas == {"Quanto gastei?": 2, "Oi": 4}
+    assert r["linhas"][0]["ok"] is True and r["linhas"][0]["novas_tentativas"] == 1
+    assert r["casos_avaliados"] == 1 and r["acerto_total"] == 1.0 and r["falhas_de_execucao"] == 1
+    assert r["falhas"][0]["pergunta"] == "Oi" and "RESOURCE_EXHAUSTED" in r["falhas"][0]["erro"]
+    assert r["novas_tentativas_429"] == 4
+    avaliacao.imprimir(r)
+
+
+def test_avaliacao_nao_repete_erro_que_nao_e_429():
+    esperas, chamadas = [], []
+
+    async def esperar(s):
+        esperas.append(s)
+
+    async def classificar(pergunta, historico, hoje):
+        chamadas.append(pergunta)
+        raise TimeoutError("prazo do Gemini")
+    r = asyncio.run(avaliacao.avaliar([{"pergunta": "Oi", "escopo": "conversa", "destinos": []}],
+                                      classificar, esperar=esperar))
+    assert chamadas == ["Oi"] and esperas == []
+    assert r["casos_avaliados"] == 0 and r["acerto_total"] is None and r["falhas_de_execucao"] == 1
+    avaliacao.imprimir(r)                                           # não quebra sem nenhum caso avaliado
 
 
 class _GeminiFalso:

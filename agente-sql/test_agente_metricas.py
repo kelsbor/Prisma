@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sqlite3
 from contextlib import closing
 import sys
@@ -44,6 +45,46 @@ class RespostaHttp:
 
 
 class AgenteMetricasTest(unittest.TestCase):
+    def test_banco_compartilhado_do_env_prevalece_sobre_config_json(self):
+        from configuracao import carregar
+
+        with tempfile.TemporaryDirectory() as pasta:
+            pasta_temporaria = Path(pasta)
+            (pasta_temporaria / "config.json").write_text(
+                json.dumps({"gemini_api_key": "chave-legada", "banco": "prisma.db"}),
+                encoding="utf-8",
+            )
+            banco_compartilhado = pasta_temporaria / "app" / "prisma.db"
+            env_file = pasta_temporaria / ".env"
+            env_file.write_text(f"PRISMA_APP_DB={banco_compartilhado}\nGOOGLE_API_KEY=chave-do-env\n",
+                                encoding="utf-8")
+            with (
+                patch("configuracao.PASTA", pasta_temporaria),
+                patch.dict(os.environ, {"PRISMA_ENV_FILE": str(env_file)}, clear=False),
+                patch.dict(os.environ, {"PRISMA_APP_DB": ""}, clear=False),
+            ):
+                config = carregar()
+
+            self.assertEqual(config["banco"], str(banco_compartilhado))
+            self.assertEqual(config["gemini_api_key"], "chave-do-env")
+
+    def test_banco_padrao_externo_prevalece_sobre_banco_legado(self):
+        from configuracao import carregar
+
+        with tempfile.TemporaryDirectory() as pasta:
+            pasta_temporaria = Path(pasta)
+            (pasta_temporaria / "config.json").write_text(json.dumps({"banco": "prisma.db"}), encoding="utf-8")
+            env_file = pasta_temporaria / ".env"
+            env_file.write_text("", encoding="utf-8")
+            home = pasta_temporaria / "home"
+            with (
+                patch("configuracao.PASTA", pasta_temporaria),
+                patch("configuracao.Path.home", return_value=home),
+                patch.dict(os.environ, {"PRISMA_ENV_FILE": str(env_file)}, clear=True),
+            ):
+                config = carregar()
+
+            self.assertEqual(config["banco"], str(home / ".prisma" / "app" / "prisma.db"))
     def test_fluxo_completo_grava_latencias_e_estado_sql(self):
         with tempfile.TemporaryDirectory() as pasta:
             pasta_temporaria = Path(pasta)
@@ -52,9 +93,13 @@ class AgenteMetricasTest(unittest.TestCase):
                 con.execute("CREATE TABLE vw_registers (valor INTEGER)")
                 con.execute("INSERT INTO vw_registers VALUES (42)")
             arquivo_metricas = pasta_temporaria / "metricas.db"
-            respostas = iter(("SELECT valor FROM vw_registers", "O valor é 42."))
+            respostas = iter((
+                {"role": "model", "parts": [{"functionCall": {
+                    "name": "executar_sql", "args": {"sql": "SELECT valor FROM vw_registers"}}}]},
+                {"role": "model", "parts": [{"text": "O valor é 42."}]},
+            ))
 
-            def chamar_modelo(_sistema, _mensagem, metricas=None):
+            def chamar_modelo(_sistema, _conversa, metricas=None, _ferramentas=None, _modo="AUTO"):
                 if metricas:
                     metricas.registrar_tentativa_llm()
                     metricas.registrar_chamada_llm(None)
@@ -65,7 +110,7 @@ class AgenteMetricasTest(unittest.TestCase):
                 patch.dict(agente.CONFIG, {"banco": "financas.db"}),
                 patch.object(agente, "MetricasExecucao",
                              side_effect=lambda: MetricasExecucao(arquivo_metricas)),
-                patch.object(agente, "perguntar_ao_llm", side_effect=chamar_modelo),
+                patch.object(agente, "chamar_gemini", side_effect=chamar_modelo),
             ):
                 resultado = agente.responder_detalhado("pergunta privada", log_detalhes=False)
 
@@ -75,9 +120,8 @@ class AgenteMetricasTest(unittest.TestCase):
                     "SELECT resultado, etapas_ms, chamadas_llm, linhas_sql FROM operacoes"
                 ).fetchone()
             self.assertEqual(linha[0], "sucesso")
-            self.assertIn("geracao_sql_ms", json.loads(linha[1]))
+            self.assertIn("llm_ms", json.loads(linha[1]))
             self.assertIn("execucao_sql_ms", json.loads(linha[1]))
-            self.assertIn("geracao_resposta_ms", json.loads(linha[1]))
             self.assertEqual(linha[2:], (2, 1))
 
     def test_erro_sql_nao_e_contabilizado_como_sucesso(self):
@@ -86,9 +130,11 @@ class AgenteMetricasTest(unittest.TestCase):
             with closing(sqlite3.connect(pasta_temporaria / "financas.db")):
                 pass
             arquivo_metricas = pasta_temporaria / "metricas.db"
-            respostas = iter(("SELECT inexistente FROM ausente", "SELECT outra FROM ausente"))
+            erradas = [{"role": "model", "parts": [{"functionCall": {
+                "name": "executar_sql", "args": {"sql": f"SELECT inexistente FROM ausente{i}"}}}]} for i in range(3)]
+            respostas = iter(erradas + [{"role": "model", "parts": [{"text": "Não consegui."}]}])
 
-            def chamar_modelo(_sistema, _mensagem, metricas=None):
+            def chamar_modelo(_sistema, _conversa, metricas=None, _ferramentas=None, _modo="AUTO"):
                 if metricas:
                     metricas.registrar_tentativa_llm()
                     metricas.registrar_chamada_llm(None)
@@ -99,7 +145,7 @@ class AgenteMetricasTest(unittest.TestCase):
                 patch.dict(agente.CONFIG, {"banco": "financas.db"}),
                 patch.object(agente, "MetricasExecucao",
                              side_effect=lambda: MetricasExecucao(arquivo_metricas)),
-                patch.object(agente, "perguntar_ao_llm", side_effect=chamar_modelo),
+                patch.object(agente, "chamar_gemini", side_effect=chamar_modelo),
             ):
                 resultado = agente.responder_detalhado("pergunta privada", log_detalhes=False)
 

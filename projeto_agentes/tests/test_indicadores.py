@@ -61,6 +61,31 @@ def test_api_fora_do_ar_usa_cache_antigo(api, monkeypatch):
         consultas.indicador("ipca_mes")                                  # nunca baixado: erro claro
 
 
+def test_origem_cache_antigo_e_normalizada_no_trace(monkeypatch):
+    class Span:
+        def __init__(self):
+            self.atributos = {}
+
+        def set_attribute(self, chave, valor):
+            self.atributos[chave] = valor
+
+    span = Span()
+
+    class Contexto:
+        def __enter__(self):
+            return span
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(consultas.telemetria, "span", lambda *args, **kwargs: Contexto())
+    monkeypatch.setattr(consultas, "_indicador", lambda nome: {"origem": "cache antigo", "aviso": "desatualizado"})
+
+    assert consultas.indicador("selic")["origem"] == "cache antigo"
+    assert span.atributos["prisma.indicator.origin"] == "cache_antigo"
+    assert span.atributos["prisma.indicator.stale"] is True
+
+
 def test_juros_do_credito(api):
     r = consultas.juros_do_credito()
     rot = next(m for m in r["modalidades"] if m["modalidade"].startswith("cartão"))

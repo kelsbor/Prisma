@@ -8,15 +8,17 @@ As respostas ficam em ~/.prisma/indicadores/cache.json por 12 horas. Se a API fa
 """
 
 import json
+import os
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 from comum.config import DATA_DIR, log
 
 URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados/ultimos/{n}?formato=json"
-CACHE = DATA_DIR / "indicadores" / "cache.json"
+CACHE = Path(os.getenv("PRISMA_INDICADORES_CACHE") or DATA_DIR / "indicadores" / "cache.json").expanduser()
 VALIDADE_S = 12 * 3600
 
 

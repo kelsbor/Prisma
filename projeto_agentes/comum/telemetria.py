@@ -16,12 +16,20 @@ PRISMA_PRECO_SAIDA_1M, em US$ por 1 milhão de tokens, conforme a tabela de pre�
 import hashlib
 import json
 import os
+import re
 import sqlite3
+import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from comum.config import DATA_DIR, RAIZ, log
 
-from comum.config import DATA_DIR, RAIZ
+_LABEL = re.compile(r"[a-zA-Z0-9_.-]{1,64}\Z")
+_OPENINFERENCE_KINDS = {"AGENT", "CHAIN", "LLM", "RETRIEVER", "TOOL"}
+_ARIZE_PROVIDER = None
+_ARIZE_TENTADO = False
+_ARIZE_AVISOS: set[str] = set()
 
 
 def arquivo() -> Path:
@@ -30,6 +38,148 @@ def arquivo() -> Path:
 
 def ativa() -> bool:
     return (os.getenv("PRISMA_TELEMETRIA") or "1") != "0"
+
+
+def arize_ativo() -> bool:
+    return (os.getenv("PRISMA_ARIZE") or "").lower() in {"1", "true", "yes", "on"}
+
+
+def arize_conteudo_ativo() -> bool:
+    return arize_ativo() and (os.getenv("PRISMA_ARIZE_CONTEUDO") or "") == "1"
+
+
+def arize_config() -> tuple[str, str, str]:
+    api_key = os.getenv("ARIZE_API_KEY")
+    space_id = os.getenv("ARIZE_SPACE_ID")
+    if not api_key or not space_id:
+        raise ValueError("ARIZE_API_KEY e ARIZE_SPACE_ID são obrigatórias para enviar dados ao Arize AX")
+    return space_id, api_key, os.getenv("ARIZE_PROJECT_NAME") or "prisma"
+
+
+def iniciar_arize() -> bool:
+    """Configura o exporter Arize AX; tracing pode conter prompts e respostas."""
+    global _ARIZE_PROVIDER, _ARIZE_TENTADO
+    if not arize_ativo():
+        return False
+    if _ARIZE_TENTADO:
+        return _ARIZE_PROVIDER is not None
+    _ARIZE_TENTADO = True
+    try:
+        space_id, api_key, projeto = arize_config()
+        from arize.otel import register
+        _ARIZE_PROVIDER = register(space_id=space_id, api_key=api_key, project_name=projeto,
+                                   batch=True, auto_instrument=False, verbose=False)
+        if arize_conteudo_ativo():
+            try:
+                from openinference.instrumentation.langchain import LangChainInstrumentor
+                LangChainInstrumentor().instrument(tracer_provider=_ARIZE_PROVIDER)
+            except Exception as e:
+                _avisar_arize("langchain", f"Falha ao instrumentar LangChain ({type(e).__name__}); "
+                                           "os spans do Prisma continuarão ativos.")
+    except Exception as e:
+        _avisar_arize("inicializacao", f"Arize AX indisponível ({type(e).__name__}); "
+                                       "o agente continuará sem tracing.")
+    return _ARIZE_PROVIDER is not None
+
+
+def _avisar_arize(chave: str, mensagem: str) -> None:
+    if chave not in _ARIZE_AVISOS:
+        _ARIZE_AVISOS.add(chave)
+        log("telemetria", mensagem)
+
+
+def _adicionar_atributos(span_atual, atributos: dict | None) -> None:
+    if not atributos:
+        return
+    for chave, valor in atributos.items():
+        if not isinstance(chave, str) or not _LABEL.fullmatch(chave):
+            continue
+        if isinstance(valor, (str, bool, int, float)):
+            if isinstance(valor, str) and not _LABEL.fullmatch(valor):
+                continue
+            span_atual.set_attribute(chave, valor)
+        elif isinstance(valor, (list, tuple)) and all(isinstance(v, str) and _LABEL.fullmatch(v) for v in valor):
+            span_atual.set_attribute(chave, list(valor))
+
+
+@contextmanager
+def span(nome: str, atributos: dict | None = None, tipo: str | None = None):
+    """Cria um span de negócio sem serializar argumentos/respostas automaticamente."""
+    if not arize_ativo() or not iniciar_arize():
+        yield None
+        return
+    try:
+        if not isinstance(nome, str) or not _LABEL.fullmatch(nome):
+            raise ValueError("nome de span inválido")
+        if tipo is not None and tipo not in _OPENINFERENCE_KINDS:
+            raise ValueError("tipo OpenInference inválido")
+        tracer = _ARIZE_PROVIDER.get_tracer("prisma")
+    except Exception as e:
+        _avisar_arize("tracer", f"Falha ao criar tracer Arize ({type(e).__name__}); "
+                                "o agente continuará sem tracing.")
+        yield None
+        return
+    try:
+        contexto = tracer.start_as_current_span(nome)
+        span_atual = contexto.__enter__()
+    except Exception as e:
+        _avisar_arize("span", f"Falha ao iniciar span Arize ({type(e).__name__}); "
+                              "o agente continuará sem tracing.")
+        yield None
+        return
+    try:
+        _adicionar_atributos(span_atual, atributos)
+        if tipo:
+            span_atual.set_attribute("openinference.span.kind", tipo)
+    except Exception as e:
+        _avisar_arize("atributos", f"Falha ao registrar atributos Arize ({type(e).__name__}); "
+                                   "o span continuará sem atributos.")
+    try:
+        yield span_atual
+    except BaseException:
+        try:
+            contexto.__exit__(*sys.exc_info())
+        except Exception as e:
+            _avisar_arize("detach", f"Falha ao encerrar span Arize ({type(e).__name__}); "
+                                    "a resposta continuará sem interrupção.")
+        raise
+    else:
+        try:
+            contexto.__exit__(None, None, None)
+        except Exception as e:
+            _avisar_arize("detach", f"Falha ao encerrar span Arize ({type(e).__name__}); "
+                                    "a resposta continuará sem interrupção.")
+
+
+def _serializar_conteudo(valor) -> str | None:
+    if valor is None:
+        return None
+    if hasattr(valor, "model_dump"):
+        valor = valor.model_dump()
+    if hasattr(valor, "content"):
+        valor = valor.content
+    return valor if isinstance(valor, str) else json.dumps(valor, ensure_ascii=False, default=str)
+
+
+def _definir_conteudo(span_atual, chave: str, valor) -> None:
+    if span_atual is None or not arize_conteudo_ativo():
+        return
+    try:
+        conteudo = _serializar_conteudo(valor)
+        if conteudo is not None:
+            span_atual.set_attribute(chave, conteudo)
+    except Exception as e:
+        _avisar_arize("conteudo", f"Falha ao registrar conteúdo de teste Arize ({type(e).__name__}).")
+
+
+def definir_input(span_atual, valor) -> None:
+    """Registra input de um span somente no modo explicitamente habilitado para testes sintéticos."""
+    _definir_conteudo(span_atual, "input.value", valor)
+
+
+def definir_output(span_atual, valor) -> None:
+    """Registra output de um span somente no modo explicitamente habilitado para testes sintéticos."""
+    _definir_conteudo(span_atual, "output.value", valor)
 
 
 def versao_prompt(texto: str) -> str:
@@ -50,6 +200,19 @@ def registrar(evento: dict) -> None:
         pass  # telemetria nunca derruba uma resposta
 
 
+def registrar_avaliacao(benchmark: str, casos: int, metricas: dict[str, int | float | None]) -> None:
+    """Registra scores agregados no Arize AX, sem exemplos individuais."""
+    if not arize_ativo():
+        return
+    atributos = {"prisma.eval.benchmark": benchmark, "prisma.eval.cases": casos}
+    for nome, valor in metricas.items():
+        if isinstance(nome, str) and _LABEL.fullmatch(nome) and isinstance(valor, (int, float)) and \
+                not isinstance(valor, bool):
+            atributos[f"prisma.eval.{nome}"] = valor
+    with span("prisma.evaluation", atributos, tipo="CHAIN"):
+        pass
+
+
 def tokens(mensagem) -> tuple[int | None, int | None]:
     """(entrada, saída) a partir da resposta do LangChain (usage_metadata), quando o provedor informa."""
     uso = getattr(mensagem, "usage_metadata", None) or {}
@@ -65,11 +228,30 @@ class Cronometro:
 
 
 def registrar_llm(componente: str, etapa: str, modelo: str, prompt: str, ms: int, mensagem=None,
-                  ok: bool = True, erro: str | None = None) -> None:
+                  ok: bool = True, erro: str | None = None, conteudo_entrada=None) -> None:
     entrada, saida = tokens(mensagem) if mensagem is not None else (None, None)
     registrar({"tipo": "llm", "componente": componente, "etapa": etapa, "modelo": modelo,
                "prompt_versao": versao_prompt(prompt), "ms": ms, "tokens_entrada": entrada,
                "tokens_saida": saida, "ok": ok, **({"erro": erro[:120]} if erro else {})})
+    atributos = {
+        "prisma.llm.component": componente,
+        "prisma.llm.stage": etapa,
+        "prisma.llm.model": modelo,
+        "prisma.llm.prompt_version": versao_prompt(prompt),
+        "prisma.llm.duration_ms": ms,
+        "prisma.llm.success": ok,
+    }
+    if entrada is not None:
+        atributos["prisma.llm.input_tokens"] = entrada
+    if saida is not None:
+        atributos["prisma.llm.output_tokens"] = saida
+    if entrada is not None and saida is not None:
+        custo = _custo(entrada, saida)
+        if custo is not None:
+            atributos["prisma.llm.estimated_cost_usd"] = custo
+    with span("prisma.llm.call", atributos, tipo="LLM") as trace:
+        definir_input(trace, conteudo_entrada if conteudo_entrada is not None else prompt)
+        definir_output(trace, mensagem if mensagem is not None else ({"error": erro} if erro else None))
 
 
 # ------------------------------------------------------------------ resumo
