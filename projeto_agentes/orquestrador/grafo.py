@@ -47,12 +47,19 @@ MSG_INDISPONIVEL = "Não consegui entender a pergunta agora (o modelo não respo
 
 # ------------------------------------------------------------------ o que o classificador devolve
 class PedidoIndicadores(BaseModel):
-    acao: Literal["juros_do_credito", "indicador", "historico", "simular_custo"] = "juros_do_credito"
+    acao: Literal["juros_do_credito", "indicador", "historico", "simular_custo", "simular_rendimento",
+                  "simular_aporte_mensal", "simular_financiamento", "simular_amortizacao"] = "juros_do_credito"
     nome: Literal["selic", "ipca_mes", "ipca_12m", "rotativo", "rotativo_mes", "cheque_especial",
                   "cheque_especial_mes", "credito_pessoal", "credito_pf_total"] | None = None
     valor: float | None = Field(None, description="valor da dívida em reais, para simular_custo")
     modalidade: Literal["rotativo", "cheque_especial", "credito_pessoal"] | None = None
     meses: int | None = Field(None, description="meses da simulação ou pontos do histórico")
+    meta: float | None = Field(None, description="valor-alvo em reais, para simular_aporte_mensal")
+    saldo_inicial: float | None = Field(None, description="saldo inicial em reais, para simular_aporte_mensal")
+    saldo_devedor: float | None = Field(None, description="saldo da dívida em reais, para simular_amortizacao")
+    meses_restantes: int | None = Field(None, description="prazo restante, para simular_amortizacao")
+    amortizacao_extra_mensal: float | None = Field(
+        None, description="valor adicional mensal em reais, para simular_amortizacao")
 
 
 class Classificacao(BaseModel):
@@ -89,6 +96,12 @@ conceitos já recebe a análise dos gastos da pessoa (maiores categorias, recorr
   - acao "indicador" + nome: um valor (selic, ipca_mes, ipca_12m, rotativo, cheque_especial, credito_pessoal...);
   - acao "historico" + nome + meses: a evolução;
   - acao "simular_custo" + valor + modalidade + meses: quanto uma dívida cresce.
+  - acao "simular_rendimento" + valor + meses: projeção de um valor único pela Selic;
+  - acao "simular_aporte_mensal" + meta + meses [+ saldo_inicial]: aporte ao fim de cada mês para atingir a meta, pela Selic;
+  - acao "simular_financiamento" + valor + meses: parcelas pelo sistema Price, usando a média de crédito pessoal;
+  - acao "simular_amortizacao" + saldo_devedor + meses_restantes + amortizacao_extra_mensal: quitação Price com extra mensal,
+    usando a média de crédito pessoal.
+  As novas simulações são estimativas brutas, não representam taxas de contrato ou rendimento garantido; informe essa ressalva.
   Não chame "indicadores" junto com "conceitos" só para dar contexto: o agente de conceitos já recebe os juros.
 
 PERGUNTA_AUTONOMA

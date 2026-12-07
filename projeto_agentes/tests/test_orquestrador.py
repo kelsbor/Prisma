@@ -4,6 +4,7 @@ por MCP (stdio) e lista as ferramentas dele, sem chamar o Gemini."""
 
 import asyncio
 from datetime import date
+from unittest.mock import AsyncMock, patch
 
 from orquestrador import agentes, guardas
 from orquestrador.agentes import Resultado
@@ -97,6 +98,29 @@ def test_indicadores_recebem_o_pedido_do_classificador():
     f = Falsos([financas("Quanto R$ 1.000 no rotativo viram em 3 meses?", "indicadores", indicadores=pedido)])
     perguntar(f.orquestrador(), "quanto 1000 reais no rotativo viram em 3 meses?")
     assert f.agentes_receberam[0]["pedido"] == pedido.model_dump()
+
+
+def test_novas_simulacoes_sao_encaminhadas_ao_mcp():
+    casos = (
+        ({"acao": "simular_rendimento", "valor": 1000, "meses": 12},
+         "simular_rendimento", {"valor": 1000, "meses": 12}),
+        ({"acao": "simular_aporte_mensal", "meta": 12000, "meses": 12, "saldo_inicial": 1000},
+         "simular_aporte_mensal", {"meta": 12000, "meses": 12, "saldo_inicial": 1000}),
+        ({"acao": "simular_financiamento", "valor": 5000, "meses": 24},
+         "simular_financiamento", {"valor": 5000, "meses": 24}),
+        ({"acao": "simular_amortizacao", "saldo_devedor": 10000, "meses_restantes": 24,
+          "amortizacao_extra_mensal": 200},
+         "simular_amortizacao", {"saldo_devedor": 10000, "meses_restantes": 24,
+                                 "amortizacao_extra_mensal": 200}),
+    )
+    for valores, ferramenta, argumentos in casos:
+        pedido = PedidoIndicadores(**valores).model_dump()
+        chamar = AsyncMock(return_value={"texto": "simulação estimada", "fonte": "Banco Central",
+                                         "observacao": "estimativa"})
+        with patch.object(agentes, "_chamar", chamar):
+            resultado = asyncio.run(agentes.consultar("indicadores", "simule", pedido))
+        assert resultado.ok and "estimativa" in resultado.texto
+        chamar.assert_awaited_once_with("indicadores", ferramenta, argumentos)
 
 
 def test_sem_destino_vai_para_o_especialista_e_fontes_sao_anexadas():

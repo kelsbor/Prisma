@@ -49,7 +49,7 @@ O projeto parte de uma pergunta: a inteligência artificial vai **substituir** o
 | **Orquestrador** | 8008 (ou CLI) | Ponto de entrada único: bloqueia manipulação e o que não for finanças, escolhe os agentes, chama-os em paralelo por MCP e confere todo R$ e % antes de responder (guardião). | Gemini (classificar e juntar) |
 | **agente-sql** (`../agente-sql`) | — | Baixa contas, cartões e transações da Pluggy para o banco local (`./prisma.sh pluggy`). Também responde perguntas com SQL, incluindo saldo, fatura e limite. | Gemini (só nas perguntas) |
 | **Especialista** | 8002 | Responde dúvidas de educação financeira com RAG sobre 37 materiais, usando, se pedido, o resumo do mês da pessoa e as taxas do Banco Central. | Gemini (opcional) |
-| **Indicadores** | 8004 | Busca dados oficiais na API pública do Banco Central: juros do rotativo, do cheque especial e do crédito pessoal, Selic e inflação. Simula quanto uma dívida cresce. | Não |
+| **Indicadores** | 8004 | Busca dados oficiais na API pública do Banco Central: juros do rotativo, do cheque especial e do crédito pessoal, Selic e inflação. Simula rendimento, aportes, financiamento e amortização. | Não |
 | **Consultas** | 8006 | Responde perguntas exatas sobre os gastos com o assistente text-to-SQL do PrismaAPP: SQL validado, banco somente leitura e conferência dos valores. | Gemini |
 | **Assistente do app** (`../PrismaAPP/agent`) | 8010 | Servidor do assistente do app Android; o app executa o SQL no próprio celular. | Gemini |
 
@@ -134,7 +134,13 @@ As taxas de crédito são **médias das novas operações** de cada mês, divulg
 | `juros_do_credito` | nenhum | juros médios do rotativo, do cheque especial e do crédito pessoal, comparados com a Selic |
 | `indicador` | `nome` | último valor de um indicador, com mês de referência e fonte |
 | `simular_custo` | `valor`, `modalidade`, `meses` | quanto uma dívida cresce com a taxa média; no rotativo, respeita o teto legal de 100% do valor original (Lei 14.690/2023) |
+| `simular_rendimento` | `valor`, `meses` | projeção bruta de um valor único pela Selic |
+| `simular_aporte_mensal` | `meta`, `meses`, `saldo_inicial` opcional | aporte ao fim de cada mês para atingir uma meta, usando a Selic como referência |
+| `simular_financiamento` | `valor`, `meses` | parcela e custo total estimados pelo sistema Price, usando a média do crédito pessoal |
+| `simular_amortizacao` | `saldo_devedor`, `meses_restantes`, `amortizacao_extra_mensal` | impacto de um valor extra mensal no prazo e nos juros, pelo sistema Price |
 | `historico` | `nome`, `n` (opcional) | últimos valores de um indicador |
+
+As simulações de rendimento usam a Selic como referência; as de financiamento e amortização usam a média mensal equivalente do crédito pessoal do Banco Central. São estimativas ilustrativas: não representam o rendimento de um produto nem as condições de um contrato, e não incluem impostos, inflação ou tarifas.
 
 Como funciona por dentro:
 
@@ -148,6 +154,8 @@ Como funciona por dentro:
 ./prisma.sh especialista perguntar "Como saio do rotativo?" --com-dados
 ./prisma.sh indicadores historico rotativo -n 12
 ```
+
+No chat, exemplos de simulação: “Quanto renderiam R$ 1.000 em 12 meses?”, “Quanto preciso guardar por mês para chegar a R$ 12.000 em um ano?”, “Simule R$ 10.000 financiados em 24 meses” ou “Devo R$ 10.000, faltam 24 meses e posso pagar R$ 200 extras por mês: qual o efeito na quitação?”.
 
 Código: `indicadores/series.py` (códigos das séries), `bcb.py` (API e cache), `consultas.py` (contas) e `app.py`.
 
@@ -618,6 +626,7 @@ Em `~/.prisma`: `chaves.json` (token dos serviços), `app/prisma.db` (dados da P
 | Orquestrador (guardião único): todo R$ e % de cada resposta precisa estar nas evidências do agente | `orquestrador/guardas.py` |
 | Banco Central: só códigos de série saem; cache de 12 h com aviso de dado antigo | `indicadores/bcb.py` |
 | Simulação do rotativo respeita o teto legal e avisa que é estimativa | `indicadores/consultas.py` |
+| Simulações Price e projeções pela Selic avisam que são estimativas | `indicadores/consultas.py` |
 | Serviços só em `127.0.0.1`, com token; `.env` e bancos fora do Git | `comum/servidor_http.py`, `.gitignore` |
 
 O que ainda falta: uma defesa mais forte contra prompt injection (os filtros atuais pegam só as tentativas óbvias) e persistir o histórico do orquestrador.
@@ -648,7 +657,7 @@ O arquivo `~/.prisma/logs/prompts.jsonl` é separado: quando `PRISMA_LOG_PROMPTS
 ./prisma.sh testes
 ```
 
-Rodam sem internet, com índice e bancos descartáveis, embeddings falsos e um Gemini falso (49 testes; também no CI do GitHub). Cobrem o orquestrador (barreiras, roteamento, guardião, histórico e falhas de agente), a telemetria e a avaliação do roteamento, os dados fictícios, a manutenção da RAG, a busca por palavras, a avaliação da busca, o resumo do mês e a análise de onde economizar no banco da Pluggy, o Agente de Indicadores (com a API do Banco Central simulada), o Agente de Consultas (com o código do PrismaAPP) e a compatibilidade com o agente-sql. Os testes do próprio agente-sql ficam em `../agente-sql` (`python -m pytest`).
+Rodam sem internet, com índice e bancos descartáveis, embeddings falsos e um Gemini falso (53 testes; também no CI do GitHub). Cobrem o orquestrador (barreiras, roteamento, guardião, histórico e falhas de agente), a telemetria e a avaliação do roteamento, os dados fictícios, a manutenção da RAG, a busca por palavras, a avaliação da busca, o resumo do mês e a análise de onde economizar no banco da Pluggy, o Agente de Indicadores (com a API do Banco Central simulada), o Agente de Consultas (com o código do PrismaAPP) e a compatibilidade com o agente-sql. Os testes do próprio agente-sql ficam em `../agente-sql` (`python -m pytest`).
 
 ## Estrutura do repositório
 

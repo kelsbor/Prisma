@@ -1,4 +1,6 @@
+import calendar
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -15,6 +17,16 @@ from metricas import MetricasExecucao
 
 PASTA = Path(__file__).parent
 CONFIG = carregar()   # o .env único do projeto (veja configuracao.py)
+
+MESES = {nome: numero for numero, nome in enumerate(
+    ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro",
+     "outubro", "novembro", "dezembro"), 1)}
+MESES_POR_NUMERO = ("", "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+                    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+PERGUNTA_GASTOS_MERCADO = re.compile(
+    r"quanto\s+(?:eu\s+)?gastei\s+(?:com|no|na categoria)\s+(?:super)?mercado\s+"
+    r"(?:em|no mes de)\s+([a-z]+)\s+de\s+(\d{4})[?.!]*"
+)
 
 TABELAS = """
 Use SOMENTE estas 4 views (as tabelas por trás delas não podem ser consultadas):
@@ -411,6 +423,39 @@ def _para_o_modelo(saida):
         return saida
     linhas = [[f"{v:.2f}" if isinstance(v, float) else v for v in linha] for linha in saida["linhas"]]
     return {**saida, "linhas": linhas}
+
+
+def _consulta_gastos_mercado(pergunta: str, hoje: date) -> tuple[str, str] | None:
+    normalizada = unicodedata.normalize("NFKD", pergunta.casefold())
+    normalizada = "".join(c for c in normalizada if not unicodedata.combining(c))
+    normalizada = re.sub(r"\s+", " ", normalizada).strip()
+    correspondencia = PERGUNTA_GASTOS_MERCADO.fullmatch(normalizada)
+    if not correspondencia:
+        return None
+
+    mes = MESES.get(correspondencia.group(1))
+    if mes is None:
+        return None
+    ano = int(correspondencia.group(2))
+    try:
+        inicio = date(ano, mes, 1)
+        fim = date(ano, mes, calendar.monthrange(ano, mes)[1])
+    except ValueError:
+        return None
+
+    sql = (
+        "SELECT COALESCE(ROUND(SUM(valor_gasto), 2), 0) AS total_gasto, COUNT(*) AS compras "
+        "FROM vw_registers "
+        f"WHERE data BETWEEN '{inicio.isoformat()}' AND '{fim.isoformat()}' "
+        f"AND data <= '{hoje.isoformat()}' "
+        "AND valor_gasto > 0 AND lower(categoria) LIKE '%mercado%'"
+    )
+    periodo = f"{MESES_POR_NUMERO[mes]} de {ano}"
+    return sql, periodo
+
+
+def _formatar_reais(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def responder_detalhado(pergunta, hoje=None, log_detalhes=True):

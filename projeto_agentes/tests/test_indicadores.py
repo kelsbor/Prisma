@@ -102,6 +102,44 @@ def test_simulacao_com_teto_do_rotativo(api):
     assert pessoal["juros"] == pytest.approx(601.0, abs=0.5)
 
 
+def test_simular_rendimento_e_aporte_mensal_com_selic(api):
+    rendimento = consultas.simular_rendimento(1000, 12)
+    assert rendimento["total_estimado"] == pytest.approx(1150.0)
+    assert "selic" in rendimento["texto"].casefold()
+    assert "não inclui impostos" in rendimento["texto"].casefold()
+
+    aporte = consultas.simular_aporte_mensal(12000, 12, saldo_inicial=1000)
+    taxa_mes = (1 + 0.15) ** (1 / 12) - 1
+    valor_futuro = 1000 * (1 + taxa_mes) ** 12 + aporte["aporte_mensal"] * \
+        ((1 + taxa_mes) ** 12 - 1) / taxa_mes
+    assert valor_futuro == pytest.approx(12000, abs=0.06)
+
+
+def test_simular_financiamento_price_e_amortizacao_extra(api):
+    financiamento = consultas.simular_financiamento(10000, 12)
+    taxa_mes = (1 + 0.601) ** (1 / 12) - 1
+    parcela = 10000 * taxa_mes / (1 - (1 + taxa_mes) ** -12)
+    assert financiamento["sistema"] == "Price"
+    assert financiamento["parcela"] == pytest.approx(parcela, abs=0.01)
+    assert financiamento["juros"] > 0 and "taxa média" in financiamento["texto"]
+
+    amortizacao = consultas.simular_amortizacao(10000, 24, 200)
+    assert amortizacao["meses_com_extra"] < 24
+    assert amortizacao["meses_economizados"] > 0 and amortizacao["economia_juros"] > 0
+    assert amortizacao["sistema"] == "Price"
+
+
+def test_simulacoes_novas_validam_valores_e_prazos():
+    with pytest.raises(ValueError, match="valor deve ser positivo"):
+        consultas.simular_rendimento(0, 12)
+    with pytest.raises(ValueError, match="entre 1 e 600"):
+        consultas.simular_aporte_mensal(1000, 0)
+    with pytest.raises(ValueError, match="valor deve ser positivo"):
+        consultas.simular_financiamento(-1, 12)
+    with pytest.raises(ValueError, match="saldo_devedor"):
+        consultas.simular_amortizacao(0, 12, 100)
+
+
 def test_api_responde_304_pede_um_ponto_a_mais(monkeypatch):
     """A API do BCB responde 304 para "ultimos/1" da série 13522 (IPCA 12 meses); com 2 pontos funciona."""
     import urllib.error

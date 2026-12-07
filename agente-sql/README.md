@@ -39,6 +39,10 @@ Fluxo (o "Agente Simples"):
 3. o Gemini recebe a pergunta, o SQL e o resultado e redige a resposta;
 4. a resposta aparece na tela. Cada pergunta é independente: não há histórico.
 
+Perguntas mensais como “quanto gastei com mercado em setembro de 2026?” usam a categoria
+(“Mercado” ou “Supermercado”), não o texto da descrição ou o nome do estabelecimento. Esse caso
+tem consulta e resposta determinísticas para evitar variação entre chamadas ao Gemini.
+
 ### Proteção do SQL (`guardas.py`, só biblioteca padrão)
 
 Fica aqui porque o SQL só existe dentro deste agente: quem executa é quem consegue barrar.
