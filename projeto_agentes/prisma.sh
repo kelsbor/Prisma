@@ -20,6 +20,7 @@
 #   ./prisma.sh orquestrador avaliar-ponta-a-ponta --banco-mock amplia o conjunto para 25 casos
 #   ./prisma.sh orquestrador custos [--dias 7]     latência, tokens e custo do Gemini (telemetria)
 #   ./prisma.sh app [parar] assistente do PrismaAPP (porta 8010), com o mesmo .env
+#   ./prisma.sh web        compila e serve a interface Web local (porta 8011)
 #   ./prisma.sh testes      roda os testes
 #   ./prisma.sh liberar     derruba agentes do Prisma que ocupam as portas (ex.: de outra pasta)
 #
@@ -403,6 +404,15 @@ case "${1:-iniciar}" in
   testes)    preparar; INDICADORES_URL="" "$PY" -m pytest ;;
   app)       preparar; app_servidor "${2:-}" ;;
   pluggy)    preparar; agente_sql_pluggy ;;
+  web)
+    preparar >/dev/null
+    [[ -x web/node_modules/.bin/vite ]] || {
+      vermelho "Instale as dependências da interface com: npm --prefix web ci"; exit 1;
+    }
+    npm --prefix web run build || exit 1
+    saudavel indicadores || unset INDICADORES_URL
+    saudavel especialista && export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
+    PRISMA_ENV_FILE="$PWD/.env" "$PY" -m web ;;
   demo)      preparar; "$PY" -m demo ;;
   sql)       preparar; agente_sql_perguntar "${2:-}" ;;
   env)       preparar >/dev/null; mostrar_env ;;

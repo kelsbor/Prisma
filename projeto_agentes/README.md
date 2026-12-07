@@ -490,6 +490,20 @@ nano .env          # GOOGLE_API_KEY, PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLU
 
 **5. App Android (opcional):** `./prisma.sh app`, conecte o celular (ou abra o emulador) e clique em **Run 'app'** no Android Studio.
 
+### Interface Web (local)
+
+A interface Web usa React + TypeScript e a API FastAPI local para acessar os agentes e o banco compartilhado. Requer Node.js 20.19+ (ou 22.12+) e npm.
+
+```bash
+npm --prefix web ci                 # uma vez, instala as dependências da interface
+./prisma.sh iniciar                 # sobe os agentes locais
+./prisma.sh web                     # compila e serve em http://127.0.0.1:8011
+```
+
+Na primeira abertura, configure Client ID, Client Secret e até cinco `itemId` da Pluggy em **Ajustes**. A Web testa as conexões antes de salvar as credenciais no `.env` local e permite sincronizar os dados. Em **Transações**, abra uma movimentação para ver detalhes e alterar sua categoria; a escolha fica preservada durante sincronizações. A API fica vinculada a `127.0.0.1`; as credenciais não são devolvidas ao navegador. Para parar, encerre o processo da interface com `Ctrl+C`; os agentes podem ser parados com `./prisma.sh parar`.
+
+No Windows, use `.\prisma.ps1 iniciar` e `.\prisma.ps1 web` nos mesmos passos.
+
 No dia a dia: `./prisma.sh iniciar`, `./prisma.sh pluggy` quando quiser dados novos, e `./prisma.sh parar` no fim.
 
 ### No Windows
@@ -543,6 +557,7 @@ Todos rodam em `projeto_agentes/`. `./prisma.sh <agente> ...` usa o Python do `.
 | `./prisma.sh orquestrador custos [--dias N] [--json]` | latência, tokens e custo do Gemini registrados pela telemetria |
 | `./prisma.sh demo` | cria os dados fictícios da "Ana" para demonstração e testes com usuários, e mostra o gabarito |
 | `./prisma.sh app [parar]` | assistente do PrismaAPP na porta 8010, com o mesmo `.env` |
+| `./prisma.sh web` | compila e serve a interface Web local na porta 8011 |
 | `./prisma.sh testes` | roda os testes |
 | `./prisma.sh ajuda` | mostra a ajuda |
 

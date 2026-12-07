@@ -14,6 +14,7 @@ Faz o mesmo que o prisma.sh do Linux.
   .\prisma.ps1 testes       roda os testes
   .\prisma.ps1 sql "pergunta"                   agente-sql (inclui saldo, fatura e limite)
   .\prisma.ps1 app [parar]  assistente do PrismaAPP (porta 8010), com o mesmo .env
+  .\prisma.ps1 web          compila e serve a interface Web local (porta 8011)
   .\prisma.ps1 especialista perguntar "pergunta" [--com-dados]
   .\prisma.ps1 consultas perguntar "pergunta"
   .\prisma.ps1 indicadores juros
@@ -290,6 +291,19 @@ switch ($Comando) {
         foreach ($n in $nomes) { Write-Host "== $n"; $l = Join-Path $Run "$n.log"; if (Test-Path $l) { Get-Content $l -Tail 20 } }
     }
     "pluggy"    { Preparar; & $Py (Join-Path $PastaSql "gerar_banco.py") }
+    "web" {
+        Preparar
+        if (-not (Test-Path "web\node_modules\vite\bin\vite.js")) {
+            Vermelho "Instale as dependências da interface com: npm --prefix web ci"
+            break
+        }
+        npm --prefix web run build
+        if ($LASTEXITCODE -ne 0) { break }
+        if (Saudavel "indicadores") { $env:INDICADORES_URL = "http://127.0.0.1:$($Agentes['indicadores'])" }
+        else { Remove-Item Env:INDICADORES_URL -ErrorAction SilentlyContinue }
+        if (Saudavel "especialista") { $env:ESPECIALISTA_URL = "http://127.0.0.1:$($Agentes['especialista'])" }
+        & $Py -m web
+    }
     "demo"      { Preparar; & $Py -m demo }
     "indexar"   { Preparar; & $Py -m especialista indexar }
     "testes"    { Preparar; $env:INDICADORES_URL = ""; & $Py -m pytest }

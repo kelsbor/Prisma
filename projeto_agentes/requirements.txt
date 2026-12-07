@@ -1,6 +1,8 @@
 # Agentes (MCP) e serviços HTTP locais
 mcp==2.3.0
+fastapi>=0.115,<1.0
 uvicorn[standard]==0.32.1
+httpx>=0.27,<1.0
 
 # Especialista: RAG (Chroma) e Gemini
 langchain-core>=1.0
