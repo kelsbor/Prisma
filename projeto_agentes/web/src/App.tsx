@@ -380,13 +380,21 @@ function HomeScreen({ overview, settings, onNavigate, onError }: {
           <div className="panel-header"><div><h2>Contas e cartões</h2><p>Suas conexões financeiras</p></div><button className="more-button" onClick={() => onNavigate('settings')} aria-label="Gerenciar conexões"><MoreHorizontal size={19} /></button></div>
           <div className="account-list">
             {accounts.length === 0 ? <EmptyInline icon={<Landmark size={19} />} text="Suas contas conectadas aparecerão aqui." /> :
-              accounts.slice(0, 5).map((account, index) => (
-                <div className="account-row" key={`${account.conta}-${index}`}>
-                  <div className="bank-logo">{account.tipo_conta === 'cartao' ? <CreditCard size={17} /> : <Landmark size={17} />}</div>
-                  <div className="account-name"><strong>{account.conta}</strong><span>{account.banco ?? 'Instituição financeira'}</span></div>
-                  <div className="account-value"><strong>{money(account.tipo_conta === 'cartao' ? account.fatura_aberta ?? account.fatura_fechada : account.saldo)}</strong><span>{account.tipo_conta === 'cartao' ? 'Fatura' : 'Saldo'}</span></div>
-                </div>
-              ))}
+              accounts.slice(0, 5).map((account, index) => {
+                const isCard = account.tipo_conta === 'cartao'
+                const bill = account.fatura_aberta ?? account.fatura_fechada
+                const value = isCard ? bill ?? account.saldo : account.saldo
+                const label = isCard
+                  ? bill !== null ? 'Fatura' : account.saldo !== null ? 'Saldo total' : 'Fatura indisponível'
+                  : 'Saldo'
+                return (
+                  <div className="account-row" key={`${account.conta}-${index}`}>
+                    <div className="bank-logo">{isCard ? <CreditCard size={17} /> : <Landmark size={17} />}</div>
+                    <div className="account-name"><strong>{account.conta}</strong><span>{account.banco ?? 'Instituição financeira'}</span></div>
+                    <div className="account-value"><strong>{moneyOrDash(value)}</strong><span>{label}</span></div>
+                  </div>
+                )
+              })}
           </div>
           <button className="panel-link" onClick={() => onNavigate('settings')}>Gerenciar conexões <ArrowRight size={14} /></button>
         </article>
@@ -703,9 +711,9 @@ function SettingsScreen({ settings, health, onSettings, onRefresh }: {
             <div className="sync-status-card">
               <span className={`sync-status-icon ${settings?.sync.running ? 'is-running' : settings?.sync.succeeded ? 'is-done' : ''}`}>{settings?.sync.running ? <LoaderCircle size={17} className="spin" /> : settings?.sync.succeeded ? <Check size={17} /> : <RefreshCw size={17} />}</span>
               <div><strong>{settings?.sync.running ? 'Sincronização em andamento' : settings?.sync.message ?? 'Pronto para sincronizar'}</strong><span>{settings?.lastSync ? `Última atualização: ${fullDate.format(new Date(settings.lastSync))}` : 'Seus dados ainda não foram carregados.'}</span></div>
-              <button className="button button-secondary" onClick={() => void sync()} disabled={!settings?.credentialsConfigured || settings.sync.running}><RefreshCw size={14} className={settings?.sync.running ? 'spin' : ''} /> Sincronizar agora</button>
+              <button className="button button-secondary" onClick={() => void sync()} disabled={!settings?.credentialsConfigured || !settings.syncSupported || settings.sync.running}><RefreshCw size={14} className={settings?.sync.running ? 'spin' : ''} /> Sincronizar agora</button>
             </div>
-            <p className="sync-footnote">A sincronização acessa a Pluggy pela máquina local e atualiza o banco compartilhado dos agentes.</p>
+            <p className="sync-footnote">{settings?.syncDisabledReason ?? 'A sincronização acessa a Pluggy pela máquina local e atualiza o banco compartilhado dos agentes.'}</p>
           </article>
 
           <article className="panel settings-section">

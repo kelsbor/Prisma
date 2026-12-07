@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi.testclient import TestClient
 
@@ -43,6 +43,47 @@ def _database(path):
     )
     connection.commit()
     connection.close()
+
+
+def _android_database(path):
+    last_sync = int(datetime(2025, 3, 15, tzinfo=timezone.utc).timestamp() * 1000)
+    due_day = (date(2025, 4, 10) - date(1970, 1, 1)).days
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE item_dim (id TEXT, bankName TEXT, lastSyncAt INTEGER);
+            CREATE TABLE account_dim (
+                id TEXT, itemId TEXT, type TEXT, name TEXT, balanceCents INTEGER,
+                creditLimitCents INTEGER, availableLimitCents INTEGER, balanceDueDateEpochDay INTEGER
+            );
+            CREATE TABLE transaction_fact (id TEXT, accountId TEXT, dateEpochDay INTEGER);
+            CREATE TABLE category_dim (id TEXT, name TEXT, originalName TEXT);
+            CREATE TABLE category_override (
+                transactionId TEXT PRIMARY KEY, categoryId TEXT, updatedAtMillis INTEGER
+            );
+            CREATE TABLE vw_registers (
+                transacao_id TEXT, data TEXT, descricao TEXT, estabelecimento TEXT,
+                valor REAL, valor_gasto REAL, valor_entrada REAL, categoria_id TEXT,
+                categoria TEXT, categoria_manual INTEGER, conta TEXT, banco TEXT, pendente INTEGER,
+                parcela INTEGER, total_parcelas INTEGER, tipo TEXT
+            );
+            """
+        )
+        connection.execute("INSERT INTO item_dim VALUES ('item-1', 'Banco Teste', ?)", (last_sync,))
+        connection.executemany(
+            "INSERT INTO account_dim VALUES (?, 'item-1', ?, ?, ?, ?, ?, ?)",
+            [
+                ("bank-1", "BANK", "Conta principal", 250_000, None, None, None),
+                ("card-1", "CREDIT", "Cartão", 40_000, 200_000, 160_000, due_day),
+            ],
+        )
+        connection.execute("INSERT INTO transaction_fact VALUES ('tx-1', 'bank-1', 20158)")
+        connection.execute("INSERT INTO category_dim VALUES ('food', 'Mercado', 'Grocery')")
+        connection.execute(
+            "INSERT INTO vw_registers VALUES "
+            "('tx-1', '2025-03-12', 'Mercado', 'Mercado Central', -50, 50, 0, "
+            "'food', 'Mercado', 0, 'Conta principal', 'Banco Teste', 0, NULL, NULL, 'gasto')"
+        )
 
 
 def test_transactions_filters_use_bound_values(tmp_path, monkeypatch):
@@ -172,6 +213,55 @@ def test_overview_reads_account_and_month_data(tmp_path, monkeypatch):
     assert result["cardBills"] == 400
     assert result["monthExpense"] == 161
     assert len(result["recentTransactions"]) == 5
+
+
+def test_android_database_supports_overview_categories_and_settings(tmp_path, monkeypatch):
+    database = tmp_path / "android.db"
+    _android_database(database)
+    monkeypatch.setattr(api, "DATABASE", database)
+    monkeypatch.setattr(api, "_today", lambda: date(2025, 3, 20))
+    client = TestClient(api.app)
+    headers = {"host": "127.0.0.1"}
+
+    overview = client.get("/api/overview", headers=headers)
+    categories = client.get("/api/categories", headers=headers)
+    settings = client.get("/api/settings", headers=headers)
+
+    assert overview.status_code == 200
+    assert overview.json()["bankBalance"] == 2500
+    assert overview.json()["cardBills"] is None
+    assert overview.json()["accounts"][1]["saldo"] == 400
+    assert overview.json()["accounts"][1]["fatura_aberta"] is None
+    assert overview.json()["lastSync"] == "2025-03-15T00:00:00+00:00"
+    assert categories.json() == [{"id": "food", "name": "Mercado", "parentId": None, "level": 1}]
+    assert settings.json()["lastSync"] == overview.json()["lastSync"]
+    assert settings.json()["syncSupported"] is False
+    assert "schema Android" in settings.json()["syncDisabledReason"]
+
+
+def test_android_database_can_save_category_override_but_blocks_pluggy_sync(tmp_path, monkeypatch):
+    database = tmp_path / "android.db"
+    _android_database(database)
+    monkeypatch.setattr(api, "DATABASE", database)
+    client = TestClient(api.app)
+    headers = {"host": "127.0.0.1"}
+
+    updated = client.put(
+        "/api/transactions/tx-1/category",
+        json={"category_id": "food"},
+        headers=headers,
+    )
+    sync = client.post("/api/sync", headers=headers)
+
+    assert updated.status_code == 200
+    assert sync.status_code == 409
+    assert "schema Android" in sync.json()["detail"]
+    with sqlite3.connect(database) as connection:
+        override = connection.execute(
+            "SELECT transactionId, categoryId, updatedAtMillis FROM category_override"
+        ).fetchone()
+    assert override[:2] == ("tx-1", "food")
+    assert isinstance(override[2], int)
 
 
 def test_missing_database_reports_actionable_error(tmp_path, monkeypatch):

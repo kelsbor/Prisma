@@ -27,7 +27,7 @@ export interface Transaction {
 export interface Overview {
   today: string
   bankBalance: number
-  cardBills: number
+  cardBills: number | null
   monthExpense: number
   previousMonthExpense: number
   accounts: Array<{
@@ -81,6 +81,8 @@ export interface LocalSettings {
   connectionCount: number
   databaseReady: boolean
   lastSync: string | null
+  syncSupported: boolean
+  syncDisabledReason: string | null
   sync: {
     running: boolean
     succeeded: boolean | null

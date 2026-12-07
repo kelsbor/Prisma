@@ -28,6 +28,10 @@ BRASILIA = timezone(timedelta(hours=-3))
 
 TABELAS_PLUGGY = ("transaction_fact", "bill_fact", "account_dim", "item_dim", "category_dim")
 VIEWS = ("vw_registers", "vw_contas", "vw_faturas", "vw_parcelamentos")
+ANDROID_DATABASE_WARNING = (
+    "O banco do app Android não pode ser usado como destino da sincronização Pluggy: "
+    "o gerador recriaria tabelas e poderia apagar dados. Use a sincronização do Android."
+)
 
 TABELAS = """
 CREATE TABLE category_dim (
@@ -433,8 +437,20 @@ def baixar():
     return linhas
 
 
+def _usa_schema_android(banco):
+    tabela = banco.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'transaction_fact'"
+    ).fetchone()
+    if not tabela:
+        return False
+    colunas = {coluna[1] for coluna in banco.execute("PRAGMA table_info(transaction_fact)")}
+    return {"accountId", "dateEpochDay"} <= colunas
+
+
 def preparar_esquema(banco):
     """Recria as tabelas da Pluggy e as views; mantém a category_override do usuário."""
+    if _usa_schema_android(banco):
+        raise RuntimeError(ANDROID_DATABASE_WARNING)
     for nome in VIEWS:
         banco.execute(f"DROP VIEW IF EXISTS {nome}")
     for nome in TABELAS_PLUGGY:
@@ -458,8 +474,12 @@ def main():
     if faltando:
         sys.exit("Faltam as credenciais da Pluggy: preencha PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET e "
                  "PLUGGY_ITEM_IDS no .env do projeto.")
+    caminho = (PASTA / CONFIG["banco"]).expanduser()
+    if caminho.is_file():
+        with sqlite3.connect(caminho.resolve().as_uri() + "?mode=ro", uri=True) as banco:
+            if _usa_schema_android(banco):
+                sys.exit(ANDROID_DATABASE_WARNING)
     linhas = baixar()
-    caminho = PASTA / CONFIG["banco"]
     caminho.parent.mkdir(parents=True, exist_ok=True)
     banco = sqlite3.connect(caminho)
     try:

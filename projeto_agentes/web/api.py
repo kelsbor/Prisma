@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Annotated, Any
@@ -31,6 +31,10 @@ from comum.config import ARQUIVO_ENV, BANCO_APP, RAIZ
 MAX_PAGE_SIZE = 100
 MAX_CONNECTIONS = 5
 MAX_SYNC_SECONDS = 900
+ANDROID_SYNC_DISABLED = (
+    "Este banco compartilhado usa o schema Android. A sincronização Pluggy recriaria tabelas "
+    "e poderia apagar dados; sincronize no Android e atualize a cópia local."
+)
 DATABASE = BANCO_APP
 APP_AGENT_DIR = RAIZ.parent / "agente-sql"
 PLUGGY_API = "https://api.pluggy.ai"
@@ -132,15 +136,86 @@ def _has_object(connection: sqlite3.Connection, name: str) -> bool:
     ).fetchone() is not None
 
 
+def _columns(connection: sqlite3.Connection, name: str) -> set[str]:
+    return {row[1] for row in connection.execute(f'PRAGMA table_info("{name}")')}
+
+
+def _uses_android_schema(connection: sqlite3.Connection) -> bool:
+    return (
+        _has_object(connection, "transaction_fact")
+        and {"accountId", "dateEpochDay"} <= _columns(connection, "transaction_fact")
+    )
+
+
+def _last_sync(connection: sqlite3.Connection) -> str | None:
+    if not _has_object(connection, "item_dim"):
+        return None
+    columns = _columns(connection, "item_dim")
+    column = "carregado_em" if "carregado_em" in columns else "lastSyncAt" if "lastSyncAt" in columns else None
+    if column is None:
+        return None
+    row = connection.execute(f'SELECT MAX("{column}") FROM item_dim').fetchone()
+    value = row[0] if row else None
+    if value is None:
+        return None
+    if column == "lastSyncAt":
+        timestamp = int(value)
+        if timestamp <= 0:
+            return None
+        seconds = timestamp / 1000 if timestamp > 100_000_000_000 else timestamp
+        return datetime.fromtimestamp(seconds, tz=timezone.utc).isoformat(timespec="seconds")
+    return str(value)
+
+
 def _read_accounts(connection: sqlite3.Connection) -> list[dict[str, Any]]:
-    if not _has_object(connection, "vw_contas"):
+    if _has_object(connection, "vw_contas"):
+        return [dict(row) for row in connection.execute(
+            """SELECT conta, banco, tipo_conta, saldo, fatura_aberta, fatura_fechada,
+                      vencimento_fatura_fechada, limite_disponivel, limite_total,
+                      pagamento_minimo, situacao_fatura_fechada
+               FROM vw_contas ORDER BY tipo_conta, conta"""
+        )]
+    if not _has_object(connection, "account_dim"):
         return []
-    return [dict(row) for row in connection.execute(
-        """SELECT conta, banco, tipo_conta, saldo, fatura_aberta, fatura_fechada,
-                  vencimento_fatura_fechada, limite_disponivel, limite_total,
-                  pagamento_minimo, situacao_fatura_fechada
-           FROM vw_contas ORDER BY tipo_conta, conta"""
-    )]
+    required = {
+        "id", "itemId", "type", "name", "balanceCents", "creditLimitCents",
+        "availableLimitCents", "balanceDueDateEpochDay",
+    }
+    if not required <= _columns(connection, "account_dim"):
+        raise HTTPException(status_code=503, detail="Schema de contas não suportado pelo painel Web.")
+    item_columns = _columns(connection, "item_dim") if _has_object(connection, "item_dim") else set()
+    has_item_link = {"id", "bankName"} <= item_columns
+    bank_name = "i.bankName" if has_item_link else "NULL"
+    item_join = "LEFT JOIN item_dim AS i ON i.id = a.itemId" if has_item_link else ""
+    rows = connection.execute(
+        f"""SELECT a.type, a.name, {bank_name} AS banco, a.balanceCents,
+                   a.creditLimitCents, a.availableLimitCents, a.balanceDueDateEpochDay
+            FROM account_dim AS a {item_join}
+            ORDER BY CASE WHEN a.type = 'CREDIT' THEN 1 ELSE 0 END, a.name"""
+    ).fetchall()
+    accounts = []
+    for row in rows:
+        is_card = row["type"] == "CREDIT"
+        due_date = row["balanceDueDateEpochDay"]
+        accounts.append({
+            "conta": row["name"],
+            "banco": row["banco"],
+            "tipo_conta": "cartao" if is_card else "conta",
+            "saldo": _reais(row["balanceCents"]),
+            "fatura_aberta": None,
+            "fatura_fechada": None,
+            "vencimento_fatura_fechada": (
+                (date(1970, 1, 1) + timedelta(days=due_date)).isoformat()
+                if is_card and due_date is not None else None
+            ),
+            "limite_disponivel": (
+                _reais(row["availableLimitCents"]) if row["availableLimitCents"] is not None else None
+            ),
+            "limite_total": _reais(row["creditLimitCents"]) if row["creditLimitCents"] is not None else None,
+            "pagamento_minimo": None,
+            "situacao_fatura_fechada": None,
+        })
+    return accounts
 
 
 def _month_range(month: str) -> tuple[date, date]:
@@ -296,19 +371,20 @@ def overview() -> dict[str, Any]:
                       parcela, total_parcelas
                FROM vw_registers ORDER BY data DESC, transacao_id LIMIT 8"""
         ).fetchall()
-        last_sync = None
-        if _has_object(connection, "item_dim"):
-            row = connection.execute("SELECT MAX(carregado_em) FROM item_dim").fetchone()
-            last_sync = row[0] if row else None
+        last_sync = _last_sync(connection)
     balances = [account for account in accounts if account["tipo_conta"] == "conta"]
     cards = [account for account in accounts if account["tipo_conta"] == "cartao"]
+    card_bills_available = all(
+        account["fatura_aberta"] is not None or account["fatura_fechada"] is not None
+        for account in cards
+    )
     return {
         "today": today.isoformat(),
         "bankBalance": _reais(sum(_cents(account["saldo"]) for account in balances)),
         "cardBills": _reais(sum(
             _cents(account["fatura_aberta"] if account["fatura_aberta"] is not None else account["fatura_fechada"])
             for account in cards
-        )),
+        )) if card_bills_available else None,
         "monthExpense": _reais(current or 0),
         "previousMonthExpense": _reais(previous or 0),
         "accounts": accounts,
@@ -460,10 +536,18 @@ def categories() -> list[dict[str, Any]]:
     with _database() as connection:
         if not _has_object(connection, "category_dim"):
             raise HTTPException(status_code=503, detail="Catálogo de categorias não encontrado; sincronize o banco.")
-        return [dict(row) for row in connection.execute(
-            """SELECT id, nome AS name, categoria_pai_id AS parentId, nivel AS level
-               FROM category_dim ORDER BY nivel, nome"""
-        )]
+        columns = _columns(connection, "category_dim")
+        if {"id", "nome", "categoria_pai_id", "nivel"} <= columns:
+            return [dict(row) for row in connection.execute(
+                """SELECT id, nome AS name, categoria_pai_id AS parentId, nivel AS level
+                   FROM category_dim ORDER BY nivel, nome"""
+            )]
+        if {"id", "name"} <= columns:
+            return [dict(row) for row in connection.execute(
+                """SELECT id, name, NULL AS parentId, 1 AS level
+                   FROM category_dim ORDER BY name"""
+            )]
+        raise HTTPException(status_code=503, detail="Schema do catálogo de categorias não suportado.")
 
 
 @app.put("/api/transactions/{transaction_id}/category")
@@ -479,16 +563,40 @@ def update_transaction_category(transaction_id: str, request: CategoryUpdateRequ
         connection.execute("BEGIN IMMEDIATE")
         if not all(_has_object(connection, name) for name in ("transaction_fact", "category_dim", "category_override")):
             raise HTTPException(status_code=503, detail="O banco não oferece suporte a categorias personalizadas.")
-        stable_key = connection.execute(
-            "SELECT chave_estavel FROM transaction_fact WHERE id = ?",
-            (transaction_id,),
-        ).fetchone()
-        if stable_key is None:
+        transaction_columns = _columns(connection, "transaction_fact")
+        override_columns = _columns(connection, "category_override")
+        if {"id", "chave_estavel"} <= transaction_columns and {
+            "chave_transacao", "categoria_id", "atualizado_em"
+        } <= override_columns:
+            transaction = connection.execute(
+                "SELECT chave_estavel FROM transaction_fact WHERE id = ?",
+                (transaction_id,),
+            ).fetchone()
+            override_key = transaction[0] if transaction else None
+            override_key_column, category_column, updated_column = (
+                "chave_transacao", "categoria_id", "atualizado_em"
+            )
+            updated_value: str | int = datetime.now(BRAZIL_TIME).isoformat(timespec="seconds")
+        elif {"id"} <= transaction_columns and {
+            "transactionId", "categoryId", "updatedAtMillis"
+        } <= override_columns:
+            transaction = connection.execute(
+                "SELECT id FROM transaction_fact WHERE id = ?",
+                (transaction_id,),
+            ).fetchone()
+            override_key = transaction[0] if transaction else None
+            override_key_column, category_column, updated_column = (
+                "transactionId", "categoryId", "updatedAtMillis"
+            )
+            updated_value = int(datetime.now(timezone.utc).timestamp() * 1000)
+        else:
+            raise HTTPException(status_code=503, detail="Schema de categorias personalizadas não suportado.")
+        if override_key is None:
             raise HTTPException(status_code=404, detail="Transação não encontrada.")
         if request.category_id is None:
             connection.execute(
-                "DELETE FROM category_override WHERE chave_transacao = ?",
-                (stable_key[0],),
+                f'DELETE FROM category_override WHERE "{override_key_column}" = ?',
+                (override_key,),
             )
         else:
             category_exists = connection.execute(
@@ -498,9 +606,9 @@ def update_transaction_category(transaction_id: str, request: CategoryUpdateRequ
             if category_exists is None:
                 raise HTTPException(status_code=422, detail="Categoria não encontrada.")
             connection.execute(
-                """INSERT OR REPLACE INTO category_override
-                   (chave_transacao, categoria_id, atualizado_em) VALUES (?, ?, ?)""",
-                (stable_key[0], request.category_id, datetime.now(BRAZIL_TIME).isoformat(timespec="seconds")),
+                f'INSERT OR REPLACE INTO category_override ("{override_key_column}", "{category_column}", '
+                f'"{updated_column}") VALUES (?, ?, ?)',
+                (override_key, request.category_id, updated_value),
             )
         connection.commit()
         return {"message": "Categoria atualizada." if request.category_id else "Categoria automática restaurada."}
@@ -526,17 +634,20 @@ def settings() -> dict[str, Any]:
     )
     last_sync = None
     connection_count = 0
+    sync_supported = True
     if DATABASE.is_file():
         with _database() as connection:
             if _has_object(connection, "item_dim"):
                 connection_count = connection.execute("SELECT COUNT(*) FROM item_dim").fetchone()[0]
-                row = connection.execute("SELECT MAX(carregado_em) FROM item_dim").fetchone()
-                last_sync = row[0] if row else None
+                last_sync = _last_sync(connection)
+            sync_supported = not _uses_android_schema(connection)
     return {
         "credentialsConfigured": credentials_configured,
         "connectionCount": connection_count,
         "databaseReady": DATABASE.is_file(),
         "lastSync": last_sync,
+        "syncSupported": sync_supported,
+        "syncDisabledReason": None if sync_supported else ANDROID_SYNC_DISABLED,
         "sync": dict(_sync_state),
     }
 
@@ -649,6 +760,10 @@ async def _run_sync() -> None:
     try:
         if not script.is_file():
             raise RuntimeError("Gerador de dados não encontrado.")
+        if DATABASE.is_file():
+            with _database() as connection:
+                if _uses_android_schema(connection):
+                    raise RuntimeError(ANDROID_SYNC_DISABLED)
         environment = os.environ.copy()
         environment["PRISMA_ENV_FILE"] = str(ARQUIVO_ENV)
         process = await asyncio.create_subprocess_exec(
@@ -677,6 +792,10 @@ async def _run_sync() -> None:
 @app.post("/api/sync", status_code=202)
 async def start_sync() -> dict[str, Any]:
     global _sync_task
+    if DATABASE.is_file():
+        with _database() as connection:
+            if _uses_android_schema(connection):
+                raise HTTPException(status_code=409, detail=ANDROID_SYNC_DISABLED)
     if not (
         os.getenv("PLUGGY_CLIENT_ID")
         and os.getenv("PLUGGY_CLIENT_SECRET")

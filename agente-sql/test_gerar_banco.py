@@ -204,6 +204,21 @@ class GerarBancoTest(unittest.TestCase):
         self.carregar()
         self.assertEqual(self.sql("SELECT COUNT(*) FROM vw_contas"), [[2]])
 
+    def test_banco_android_e_recusado_sem_baixar_ou_apagar_dados(self):
+        caminho = self.pasta / "prisma.db"
+        with closing(sqlite3.connect(caminho)) as con, con:
+            con.execute("CREATE TABLE transaction_fact (id TEXT, accountId TEXT, dateEpochDay INTEGER)")
+            con.execute("INSERT INTO transaction_fact VALUES ('tx-1', 'account-1', 20000)")
+        with patch.object(gerar_banco, "baixar") as baixar:
+            with self.assertRaisesRegex(SystemExit, "banco do app Android"):
+                gerar_banco.main()
+            baixar.assert_not_called()
+        with closing(sqlite3.connect(caminho)) as con:
+            self.assertEqual(
+                con.execute("SELECT id, accountId, dateEpochDay FROM transaction_fact").fetchone(),
+                ("tx-1", "account-1", 20000),
+            )
+
 
 class CategoriasTest(unittest.TestCase):
     def test_hierarquia_segue_o_parent_id_da_pluggy(self):
