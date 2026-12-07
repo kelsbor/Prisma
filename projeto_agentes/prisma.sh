@@ -410,15 +410,27 @@ case "${1:-iniciar}" in
       vermelho "Instale as dependências da interface com: npm --prefix web ci"; exit 1;
     }
     npm --prefix web run build || exit 1
-    saudavel indicadores || unset INDICADORES_URL
-    saudavel especialista && export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
+    if saudavel indicadores; then
+      export INDICADORES_URL="http://127.0.0.1:${PORTA_INDICADORES}"
+    else
+      unset INDICADORES_URL
+    fi
+    if saudavel especialista; then
+      export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
+    else
+      unset ESPECIALISTA_URL
+    fi
     PRISMA_ENV_FILE="$PWD/.env" "$PY" -m web ;;
   demo)      preparar; "$PY" -m demo ;;
   sql)       preparar; agente_sql_perguntar "${2:-}" ;;
   env)       preparar >/dev/null; mostrar_env ;;
   especialista|indicadores|consultas)
     preparar >/dev/null
-    saudavel indicadores || unset INDICADORES_URL       # sem o serviço no ar, o Especialista abre o Indicadores por stdio
+    if saudavel indicadores; then
+      export INDICADORES_URL="http://127.0.0.1:${PORTA_INDICADORES}"
+    else
+      unset INDICADORES_URL                       # sem o serviço no ar, o Especialista abre o Indicadores por stdio
+    fi
     agente="$1"; shift
     "$PY" -m "$agente" "$@" ;;
   orquestrador)

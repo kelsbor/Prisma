@@ -302,6 +302,7 @@ switch ($Comando) {
         if (Saudavel "indicadores") { $env:INDICADORES_URL = "http://127.0.0.1:$($Agentes['indicadores'])" }
         else { Remove-Item Env:INDICADORES_URL -ErrorAction SilentlyContinue }
         if (Saudavel "especialista") { $env:ESPECIALISTA_URL = "http://127.0.0.1:$($Agentes['especialista'])" }
+        else { Remove-Item Env:ESPECIALISTA_URL -ErrorAction SilentlyContinue }
         & $Py -m web
     }
     "demo"      { Preparar; & $Py -m demo }
