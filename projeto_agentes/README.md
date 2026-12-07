@@ -81,7 +81,7 @@ O `./prisma.sh pluggy` **lê** o que já está na Pluggy; ele não pede ao banco
 
 A data da última atualização de cada conexão fica na tabela `item_dim` (`lastUpdatedAt`). Atualize com moderação: a Pluggy tem um limite mensal de atualizações por CPF.
 
-Também dá para usar o banco do celular: copie o `prisma.db` do app (Android Studio → **Device Explorer** → `/data/data/br.com.prisma.financas/databases/`) para `~/.prisma/app/`. Nesse caso, saldo e limite não ficam disponíveis, porque o app não guarda a `account_dim` da mesma forma.
+Também dá para usar o banco do celular para consultas do `agente-sql`: copie o `prisma.db` do app (Android Studio → **Device Explorer** → `/data/data/br.com.prisma.financas/databases/`) para `~/.prisma/app/`. Nesse caso, saldo e limite não ficam disponíveis, porque o app não guarda a `account_dim` da mesma forma. A interface Web usa o schema completo gerado pela sincronização Pluggy; mantenha seu banco em um caminho separado.
 
 ## Os agentes
 
@@ -492,7 +492,7 @@ nano .env          # GOOGLE_API_KEY, PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLU
 
 ### Interface Web (local)
 
-A interface Web usa React + TypeScript e a API FastAPI local para acessar os agentes e o banco compartilhado. Requer Node.js 20.19+ (ou 22.12+) e npm.
+A interface Web usa React + TypeScript e a API FastAPI local. Ela compartilha com o `agente-sql` o banco indicado por `PRISMA_APP_DB`, separado do banco do Android. Para essa instalação, use `PRISMA_APP_DB=~/.prisma/agent-sql/prisma.db` no `.env`; a base será criada e preenchida quando você iniciar uma sincronização Pluggy. Requer Node.js 20.19+ (ou 22.12+) e npm.
 
 ```bash
 npm --prefix web ci                 # uma vez, instala as dependências da interface

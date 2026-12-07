@@ -20,6 +20,9 @@
   --muted: #716f7c;
   --line: #e5e2ef;
   --shadow: 0 12px 30px rgb(34 25 73 / 6%);
+  --text-caption: 12px;
+  --text-small: 13px;
+  --text-body: 15px;
   font-optical-sizing: auto;
 }
 
@@ -27,9 +30,11 @@
 
 body {
   margin: 0;
-  min-width: 360px;
+  min-width: 320px;
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg);
+  font-size: var(--text-body);
 }
 
 button, input, select, textarea { font: inherit; }

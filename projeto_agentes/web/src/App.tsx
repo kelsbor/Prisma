@@ -7,11 +7,9 @@ import {
   Banknote,
   Bot,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
-  CircleUserRound,
   CreditCard,
   Home,
   Landmark,
@@ -155,14 +153,6 @@ function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <Brand />
-        <div className="workspace-switcher">
-          <div className="workspace-avatar">P</div>
-          <div className="workspace-copy">
-            <strong>Prisma Finanças</strong>
-            <span>Espaço pessoal</span>
-          </div>
-          <ChevronDown size={16} />
-        </div>
         <p className="nav-caption">MENU</p>
         <nav className="primary-nav" aria-label="Navegação principal">
           {navigation.map(({ id, label, icon: Icon }) => (
@@ -171,6 +161,8 @@ function App() {
               key={id}
               onClick={() => openScreen(id)}
               aria-current={screen === id ? 'page' : undefined}
+              aria-label={label}
+              title={label}
             >
               <Icon size={19} strokeWidth={1.8} />
               <span>{label}</span>
@@ -183,15 +175,10 @@ function App() {
             <span className={`status-dot ${health?.database_ready ? 'online' : ''}`} />
             <span>{health?.database_ready ? 'Seus dados estão locais' : 'Aguardando configuração'}</span>
           </div>
-          <button className="nav-link" onClick={() => openScreen('settings')}>
+          <button className="nav-link" onClick={() => openScreen('settings')} aria-label="Ajuda e suporte" title="Ajuda e suporte">
             <CircleHelp size={18} />
             <span>Ajuda e suporte</span>
           </button>
-          <div className="profile-row">
-            <div className="profile-avatar"><CircleUserRound size={20} /></div>
-            <div className="profile-copy"><strong>Minha conta</strong><span>Prisma local</span></div>
-            <MoreHorizontal size={19} />
-          </div>
         </div>
       </aside>
 
@@ -206,7 +193,6 @@ function App() {
             <button className="icon-button" aria-label="Atualizar dados" onClick={() => { setLoading(true); void refresh() }}>
               <RefreshCw size={17} className={loading ? 'spin' : ''} />
             </button>
-            <div className="topbar-avatar">P</div>
           </div>
         </header>
 
@@ -341,20 +327,20 @@ function HomeScreen({ overview, settings, onNavigate, onError }: {
       )}
       <section className="dashboard-grid">
         <article className="balance-card">
-          <div className="balance-card-top"><span><span className="balance-icon"><Landmark size={16} /></span> Saldo em contas</span><button aria-label="Mais opções"><MoreHorizontal size={19} /></button></div>
+          <div className="balance-card-top"><span><span className="balance-icon"><Landmark size={16} /></span> Saldo em contas</span></div>
           <div className="balance-amount">{moneyOrDash(overview?.bankBalance)}</div>
           <div className="balance-caption">{bankAccounts.length ? `${bankAccounts.length} conta${bankAccounts.length === 1 ? '' : 's'} conectada${bankAccounts.length === 1 ? '' : 's'}` : 'Aguardando conexão bancária'}</div>
           <div className="balance-footer"><span>Gasto neste mês</span><strong>{moneyOrDash(overview?.monthExpense)}</strong></div>
           <div className="balance-card-glow" />
         </article>
         <article className="metric-card">
-          <div className="metric-heading"><span className="metric-icon coral-icon"><CreditCard size={17} /></span><span>Faturas em aberto</span><button aria-label="Mais opções"><MoreHorizontal size={18} /></button></div>
+          <div className="metric-heading"><span className="metric-icon coral-icon"><CreditCard size={17} /></span><span>Faturas em aberto</span></div>
           <strong className="metric-value">{moneyOrDash(overview?.cardBills)}</strong>
           <span className="metric-caption">{cards.length ? `${cards.length} cartão${cards.length === 1 ? '' : 'ões'} conectado${cards.length === 1 ? '' : 's'}` : 'Nenhum cartão conectado'}</span>
           <div className="metric-footer"><span>Disponível em cartões</span><strong>{overview ? money(cards.reduce((sum, item) => sum + (item.limite_disponivel ?? 0), 0)) : 'R$ —'}</strong></div>
         </article>
         <article className="metric-card spending-card">
-          <div className="metric-heading"><span className="metric-icon teal-icon"><ArrowDownRight size={17} /></span><span>Gastos do mês</span><button aria-label="Mais opções"><MoreHorizontal size={18} /></button></div>
+          <div className="metric-heading"><span className="metric-icon teal-icon"><ArrowDownRight size={17} /></span><span>Gastos do mês</span></div>
           <strong className="metric-value">{moneyOrDash(overview?.monthExpense)}</strong>
           <span className="metric-caption">Comparado ao mesmo período do mês passado</span>
           <div className="comparison-row">
@@ -371,7 +357,7 @@ function HomeScreen({ overview, settings, onNavigate, onError }: {
 
       <section className="home-middle-grid">
         <article className="panel trend-panel">
-          <div className="panel-header"><div><h2>Panorama financeiro</h2><p>Entradas e saídas nos últimos seis meses</p></div><button className="select-button">Últimos 6 meses <ChevronDown size={14} /></button></div>
+          <div className="panel-header"><div><h2>Panorama financeiro</h2><p>Entradas e saídas nos últimos seis meses</p></div><span className="chart-period">Últimos 6 meses</span></div>
           <div className="chart-legend"><span><i className="legend-dot violet-dot" />Gastos</span><span><i className="legend-dot teal-dot" />Entradas</span></div>
           <div className="trend-chart" role="img" aria-label="Movimento financeiro dos últimos seis meses">
             <div className="chart-y-labels">{chartTicks.map((tick, index) => <span key={index}>{compactCurrency.format(tick)}</span>)}</div>
@@ -396,7 +382,7 @@ function HomeScreen({ overview, settings, onNavigate, onError }: {
             {accounts.length === 0 ? <EmptyInline icon={<Landmark size={19} />} text="Suas contas conectadas aparecerão aqui." /> :
               accounts.slice(0, 5).map((account, index) => (
                 <div className="account-row" key={`${account.conta}-${index}`}>
-                  <div className={`bank-logo bank-${index % 4}`}>{account.tipo_conta === 'cartao' ? <CreditCard size={17} /> : <Landmark size={17} />}</div>
+                  <div className="bank-logo">{account.tipo_conta === 'cartao' ? <CreditCard size={17} /> : <Landmark size={17} />}</div>
                   <div className="account-name"><strong>{account.conta}</strong><span>{account.banco ?? 'Instituição financeira'}</span></div>
                   <div className="account-value"><strong>{money(account.tipo_conta === 'cartao' ? account.fatura_aberta ?? account.fatura_fechada : account.saldo)}</strong><span>{account.tipo_conta === 'cartao' ? 'Fatura' : 'Saldo'}</span></div>
                 </div>
@@ -609,7 +595,7 @@ function AssistantScreen({ assistantConfigured }: { assistantConfigured: boolean
       <PageHeading eyebrow="CONVERSA COM O PRISMA" title="Assistente" description="Pergunte sobre suas finanças em linguagem natural." actions={<span className="assistant-live"><i /> Assistente local</span>} />
       <section className="assistant-layout">
         <div className="assistant-main panel">
-          <div className="assistant-heading"><div className="assistant-avatar"><Sparkles size={19} /></div><div><strong>Seu assistente financeiro</strong><span><i /> Disponível para ajudar</span></div><button className="more-button" aria-label="Opções da conversa"><MoreHorizontal size={19} /></button></div>
+          <div className="assistant-heading"><div className="assistant-avatar"><Sparkles size={19} /></div><div><strong>Seu assistente financeiro</strong><span><i /> Disponível para ajudar</span></div></div>
           <div className="chat-scroll">
             {messages.length === 0 ? (
               <div className="chat-welcome">
