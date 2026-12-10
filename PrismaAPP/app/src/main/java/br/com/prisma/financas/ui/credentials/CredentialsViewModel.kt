@@ -5,11 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import br.com.prisma.financas.data.prefs.SecureSettingsStore
+import br.com.prisma.financas.data.remote.EmbeddedPluggyApp
 import br.com.prisma.financas.data.sync.SyncManager
 import br.com.prisma.financas.domain.model.ConnectionTestResult
 import br.com.prisma.financas.domain.model.CredentialsInput
 import br.com.prisma.financas.domain.model.ItemCheck
 import br.com.prisma.financas.domain.model.PluggyCredentials
+import br.com.prisma.financas.domain.model.SourceException
 import br.com.prisma.financas.domain.source.TransactionSource
 import br.com.prisma.financas.domain.model.userMessage
 import br.com.prisma.financas.ui.navigation.CredentialsRoute
@@ -30,8 +32,17 @@ sealed interface TestState {
     data class Failed(val message: String) : TestState
 }
 
+/** Widget de conexão (Pluggy Connect). O token vale 30 min e fica só em memória. */
+sealed interface ConnectState {
+    data object Idle : ConnectState
+    data object Loading : ConnectState
+    data class Open(val connectToken: String) : ConnectState
+}
+
 data class CredentialsUiState(
     val isOnboarding: Boolean,
+    /** A aplicação Pluggy vem no app: a tela mostra só o login do Meu Pluggy, sem campos de credenciais. */
+    val embeddedApp: Boolean = false,
     val loading: Boolean = true,
     val clientId: String = "",
     val clientSecret: String = "",
@@ -40,6 +51,9 @@ data class CredentialsUiState(
     val test: TestState = TestState.Idle,
     val saving: Boolean = false,
     val saved: Boolean = false,
+    val connect: ConnectState = ConnectState.Idle,
+    /** Aviso sobre o widget (erro ao abrir, conexão não concluída, limite de conexões). */
+    val connectMessage: String? = null,
 ) {
     val canAddItem: Boolean get() = itemIds.size < CredentialsInput.MAX_ITEMS
 
@@ -64,23 +78,42 @@ class CredentialsViewModel @Inject constructor(
     private val source: TransactionSource,
     private val store: SecureSettingsStore,
     private val syncManager: SyncManager,
+    private val embedded: EmbeddedPluggyApp,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<CredentialsRoute>()
-    private val _state = MutableStateFlow(CredentialsUiState(isOnboarding = route.isOnboarding))
+    private val _state = MutableStateFlow(
+        if (embedded.isConfigured) {
+            CredentialsUiState(
+                isOnboarding = route.isOnboarding,
+                embeddedApp = true,
+                clientId = embedded.clientId,
+                clientSecret = embedded.clientSecret,
+            )
+        } else {
+            CredentialsUiState(isOnboarding = route.isOnboarding)
+        },
+    )
     val state: StateFlow<CredentialsUiState> = _state.asStateFlow()
+
+    /** Depois de uma conexão pelo widget (com a aplicação embutida), salva sozinho se o teste passar. */
+    private var saveAfterTest = false
 
     init {
         viewModelScope.launch {
             val existing = store.currentCredentials()
             _state.update {
-                if (existing == null) it.copy(loading = false)
-                else it.copy(
-                    loading = false,
-                    clientId = existing.clientId,
-                    clientSecret = existing.clientSecret,
-                    itemIds = existing.itemIds.ifEmpty { listOf("") },
-                )
+                when {
+                    existing == null -> it.copy(loading = false)
+                    // Aplicação embutida manda nas credenciais; das salvas só aproveitamos as conexões.
+                    embedded.isConfigured -> it.copy(loading = false, itemIds = existing.itemIds.ifEmpty { listOf("") })
+                    else -> it.copy(
+                        loading = false,
+                        clientId = existing.clientId,
+                        clientSecret = existing.clientSecret,
+                        itemIds = existing.itemIds.ifEmpty { listOf("") },
+                    )
+                }
             }
         }
     }
@@ -107,6 +140,71 @@ class CredentialsViewModel @Inject constructor(
         if (s.itemIds.size <= 1) s.copy(itemIds = listOf("")) else s.copy(itemIds = s.itemIds.filterIndexed { i, _ -> i != index })
     }
 
+    /**
+     * Abre o Pluggy Connect: a pessoa faz login no Meu Pluggy e o itemId volta sozinho,
+     * sem precisar copiar do Dashboard. Precisa só do Client ID e do Client Secret.
+     */
+    fun startConnect() {
+        val s = _state.value
+        if (s.connect != ConnectState.Idle) return
+        val check = CredentialsInput.validate(s.clientId, s.clientSecret, emptyList()) // só os erros de Client ID/Secret importam aqui
+        if (check.clientIdError != null || check.clientSecretError != null) {
+            _state.update { it.copy(validation = CredentialsInput.Result(check.clientIdError, check.clientSecretError)) }
+            return
+        }
+        if (s.itemIds.count { it.isNotBlank() } >= CredentialsInput.MAX_ITEMS) {
+            _state.update { it.copy(connectMessage = LIMIT_MESSAGE) }
+            return
+        }
+        _state.update { it.copy(connect = ConnectState.Loading, connectMessage = null) }
+        viewModelScope.launch {
+            val credentials = PluggyCredentials(s.clientId.trim(), s.clientSecret.trim(), emptyList())
+            val next = try {
+                ConnectState.Open(source.createConnectToken(credentials)) to null
+            } catch (e: SourceException) {
+                ConnectState.Idle to e.error.userMessage()
+            }
+            _state.update { it.copy(connect = next.first, connectMessage = next.second) }
+        }
+    }
+
+    /** O widget terminou: guarda o itemId numa vaga livre e já testa as conexões. */
+    fun onConnectSuccess(itemId: String) {
+        val id = itemId.trim()
+        _state.update { it.copy(connect = ConnectState.Idle) }
+        if (!CredentialsInput.isUuid(id)) {
+            _state.update { it.copy(connectMessage = "A Pluggy devolveu uma conexão inválida. Tente de novo.") }
+            return
+        }
+        val current = _state.value.itemIds
+        if (current.any { it.trim().equals(id, ignoreCase = true) }) {
+            _state.update { it.copy(connectMessage = "Essa conexão já estava na lista.") }
+            testConnection()
+            return
+        }
+        val blank = current.indexOfFirst { it.isBlank() }
+        val ids = when {
+            blank >= 0 -> current.toMutableList().also { it[blank] = id }
+            current.size < CredentialsInput.MAX_ITEMS -> current + id
+            else -> {
+                _state.update { it.copy(connectMessage = LIMIT_MESSAGE) }
+                return
+            }
+        }
+        edit { it.copy(itemIds = ids) }
+        saveAfterTest = _state.value.embeddedApp
+        testConnection()
+    }
+
+    fun onConnectClosed(error: String?) {
+        _state.update {
+            it.copy(
+                connect = ConnectState.Idle,
+                connectMessage = error?.let { e -> "A conexão não foi concluída: $e" },
+            )
+        }
+    }
+
     fun testConnection() {
         val s = _state.value
         val validation = CredentialsInput.validate(s.clientId, s.clientSecret, s.itemIds)
@@ -121,6 +219,10 @@ class CredentialsViewModel @Inject constructor(
                 is ConnectionTestResult.Failure -> TestState.Failed(r.error.userMessage())
             }
             _state.update { it.copy(test = result) }
+            if (saveAfterTest) {
+                saveAfterTest = false
+                if (_state.value.canSave) save()
+            }
         }
     }
 
@@ -140,6 +242,10 @@ class CredentialsViewModel @Inject constructor(
      * Uma edição real invalida o último teste e limpa os erros de validação.
      * O campo de texto às vezes reenvia o mesmo valor (ex.: ao fechar o teclado): isso é ignorado.
      */
+    private companion object {
+        const val LIMIT_MESSAGE = "O Meu Pluggy permite no máximo 5 conexões. Remova uma antes de conectar outra."
+    }
+
     private fun edit(transform: (CredentialsUiState) -> CredentialsUiState) {
         _state.update { current ->
             val next = transform(current)

@@ -233,3 +233,12 @@ class CategoriasTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_pix_para_posto_de_combustivel_vira_postos_de_gasolina():
+    import gerar_banco as g
+    t = {"id": "1", "type": "DEBIT", "amount": -75.23, "date": "2026-12-02T12:00:00Z",
+         "description": "PIX ENVIADO   COLUMBUS COMERCIO DE COMB", "categoryId": "10000000", "category": "Groceries"}
+    assert g.linha_transacao(t, "c", set())[3] == "19050001"
+    assert g.linha_transacao({**t, "id": "2", "description": "Mercado Combo"}, "c", set())[3] == "10000000"
+    assert g.linha_transacao({**t, "id": "3", "type": "CREDIT"}, "c", set())[3] == "10000000"   # estorno não muda

@@ -57,6 +57,21 @@ object SummaryCalculator {
         }
     }
 
+    /**
+     * Último mês do gráfico de evolução. Fica parado no mês atual enquanto o selecionado está na janela, para
+     * dar para voltar a um mês mais novo tocando na barra; só anda quando o selecionado sai da janela.
+     */
+    fun evolutionEnd(selected: YearMonth, current: YearMonth, count: Int): YearMonth = when {
+        selected > current.minusMonths(count.toLong()) -> current
+        else -> minOf(current, selected.plusMonths((count / 2).toLong()))
+    }
+
+    /** As transações que formam o total de cada categoria (as mesmas regras do [byCategory]), mais recentes primeiro. */
+    fun transactionsByCategory(txs: List<TransactionView>): Map<Category, List<TransactionView>> =
+        txs.filter { it.category.kind != CategoryKind.TRANSFER && it.expenseCents != 0L }
+            .groupBy { it.category }
+            .mapValues { (_, list) -> list.sortedWith(compareByDescending<TransactionView> { it.date }.thenBy { it.amount }) }
+
     fun topExpenses(txs: List<TransactionView>, limit: Int): List<TransactionView> =
         txs.filter { it.category.kind != CategoryKind.TRANSFER && it.amount.isNegative }
             .sortedBy { it.amount }

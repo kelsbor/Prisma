@@ -1,5 +1,6 @@
 package br.com.prisma.financas.ui.summaries
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.prisma.financas.domain.model.Category
 import br.com.prisma.financas.domain.model.TransactionView
 import br.com.prisma.financas.domain.summary.CategoryTotal
 import br.com.prisma.financas.domain.summary.MonthPoint
@@ -52,6 +56,7 @@ import br.com.prisma.financas.ui.common.shortLabel
 import br.com.prisma.financas.ui.components.CategoryIcon
 import br.com.prisma.financas.ui.components.EmptyState
 import br.com.prisma.financas.ui.components.TransactionRow
+import br.com.prisma.financas.ui.components.ValuesVisibilityButton
 import br.com.prisma.financas.ui.theme.MoneyTextStyle
 import br.com.prisma.financas.ui.transactions.TransactionDetailSheet
 import java.time.YearMonth
@@ -62,9 +67,11 @@ import kotlin.math.roundToInt
 fun SummariesScreen(viewModel: SummariesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<TransactionView?>(null) }
+    // Categoria aberta (mostra as transações dela). Fecha ao trocar de mês.
+    var expanded by remember(state.month) { mutableStateOf<Category?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Resumos") })
+        TopAppBar(title = { Text("Resumos") }, actions = { ValuesVisibilityButton() })
 
         if (state.loaded && !state.hasAnyTransaction) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -85,9 +92,27 @@ fun SummariesScreen(viewModel: SummariesViewModel = hiltViewModel()) {
         ) {
             TotalsCard(state)
             SectionCard("Evolução mensal dos gastos") { EvolutionChart(state.evolution, state.month, viewModel::selectMonth) }
-            SectionCard("Gastos por categoria") {
-                if (state.byCategory.isEmpty()) Muted("Nenhum gasto neste mês.")
-                else state.byCategory.forEach { CategoryBar(it) }
+            SectionCard("Gastos por categoria", padded = false) {
+                if (state.byCategory.isEmpty()) {
+                    Muted("Nenhum gasto neste mês.", Modifier.padding(horizontal = 16.dp))
+                } else {
+                    Muted("Toque numa categoria para ver as transações.", Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(4.dp))
+                    state.byCategory.forEach { item ->
+                        val open = expanded == item.category
+                        CategoryBar(item, open, onClick = { expanded = if (open) null else item.category })
+                        AnimatedVisibility(visible = open) {
+                            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+                                val list = state.categoryTransactions[item.category].orEmpty()
+                                Muted(
+                                    "${list.size} ${if (list.size == 1) "transação" else "transações"} em ${state.month.label()}",
+                                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                                list.forEach { tx -> TransactionRow(tx, onClick = { selected = tx }) }
+                            }
+                        }
+                    }
+                }
             }
             SectionCard("Maiores gastos do mês", padded = false) {
                 if (state.topExpenses.isEmpty()) Muted("Nenhum gasto neste mês.", Modifier.padding(horizontal = 16.dp))
@@ -212,10 +237,16 @@ private fun EvolutionChart(points: List<MonthPoint>, selected: YearMonth, onSele
     }
 }
 
-/** Linha de categoria: ícone (identidade), nome, valor, % e barra de proporção em cor única. */
+/** Linha de categoria: ícone (identidade), nome, valor, % e barra de proporção em cor única. Tocar abre as transações. */
 @Composable
-private fun CategoryBar(item: CategoryTotal) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun CategoryBar(item: CategoryTotal, open: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = if (open) "Esconder transações" else "Ver transações", onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         CategoryIcon(item.category, size = 34.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -244,6 +275,12 @@ private fun CategoryBar(item: CategoryTotal) {
                 )
             }
         }
+        Icon(
+            if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp),
+        )
     }
 }
 

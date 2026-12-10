@@ -17,6 +17,9 @@ interface TransactionSource {
     /** Valida as credenciais e cada conexão (item + contas). */
     suspend fun testConnection(credentials: PluggyCredentials): ConnectionTestResult
 
+    /** Token de uso único para abrir o widget de conexão (Pluggy Connect). Lança SourceException. */
+    suspend fun createConnectToken(credentials: PluggyCredentials): String
+
     /** Catálogo de categorias da fonte, com o nome em português. */
     suspend fun fetchCategories(credentials: PluggyCredentials): List<SourceCategory>
 

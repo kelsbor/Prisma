@@ -187,3 +187,13 @@ def test_dados_ficticios_para_testes_com_usuarios(tmp_path, monkeypatch):
     assert r["entradas"] == 3200.0 and r["juros_e_tarifas_90_dias"]["total"] > 0
     assert r["parcelas_futuras"]["quantidade"] > 0 and r["contas"][1]["uso_do_limite_pct"] == 93.0
     assert r["ultimos_90_dias"]["estabelecimentos"]                       # há onde apontar economia
+
+
+def test_resposta_sem_cumprimento_nem_apresentacao():
+    from especialista.agente import sem_saudacao
+    assert sem_saudacao("Olá! Sou o especialista financeiro do Prisma. Pague a fatura inteira.") == "Pague a fatura inteira."
+    assert sem_saudacao("Olá! Aqui é o especialista financeiro do Prisma. A decisão é sua.\n\nPoupe 10%.") \
+        == "A decisão é sua.\n\nPoupe 10%."
+    assert sem_saudacao("Oi, tudo bem? poupe todo mês.") == "Poupe todo mês."
+    assert sem_saudacao("Sou o seu especialista. ok") == "Ok"
+    assert sem_saudacao("Pague a fatura inteira.") == "Pague a fatura inteira."

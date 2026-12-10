@@ -1,5 +1,7 @@
 package br.com.prisma.financas.ui.assistant
 
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -81,7 +84,7 @@ fun AssistantScreen(viewModel: AssistantViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsState()
     val consent by viewModel.consent.collectAsState()
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
             title = { Text("Assistente") },
             actions = {
@@ -276,8 +279,24 @@ private fun AssistantBubble(m: ChatMessage) {
     }
 }
 
+/** Etapas mostradas enquanto espera (segundos desde o envio → texto). O tempo típico é de 5 a 25 s. */
+private val THINKING_STEPS = listOf(
+    0 to "Entendendo sua pergunta…",
+    3 to "Consultando seus dados e os materiais…",
+    10 to "Montando a resposta…",
+    25 to "Está demorando um pouco mais que o normal…",
+)
+
 @Composable
 private fun ThinkingBubble() {
+    var seconds by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            seconds++
+        }
+    }
+    val text = THINKING_STEPS.last { seconds >= it.first }.second
     Row(
         Modifier
             .clip(RoundedCornerShape(16.dp))
@@ -287,7 +306,7 @@ private fun ThinkingBubble() {
     ) {
         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(10.dp))
-        Text("Consultando seus dados…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

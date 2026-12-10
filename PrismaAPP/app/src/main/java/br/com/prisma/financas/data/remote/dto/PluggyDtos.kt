@@ -15,6 +15,18 @@ data class AuthResponse(val apiKey: String) {
     override fun toString(): String = "AuthResponse(***)"
 }
 
+/** POST /connect_token: token de uso único (30 min) para abrir o Pluggy Connect. */
+@Serializable
+data class ConnectTokenRequest(val options: ConnectTokenOptions = ConnectTokenOptions())
+
+@Serializable
+data class ConnectTokenOptions(val clientUserId: String? = null)
+
+@Serializable
+data class ConnectTokenResponse(val accessToken: String) {
+    override fun toString(): String = "ConnectTokenResponse(***)"
+}
+
 /** GET /items/{id} */
 @Serializable
 data class ItemDto(

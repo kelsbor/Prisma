@@ -6,6 +6,7 @@ import br.com.prisma.financas.core.money.Money
 import br.com.prisma.financas.core.time.BrazilTime
 import br.com.prisma.financas.core.time.Clock
 import br.com.prisma.financas.data.repository.FinanceRepository
+import br.com.prisma.financas.domain.model.Category
 import br.com.prisma.financas.domain.model.TransactionView
 import br.com.prisma.financas.domain.summary.CategoryTotal
 import br.com.prisma.financas.domain.summary.MonthPoint
@@ -29,6 +30,8 @@ data class SummariesUiState(
     val earliestMonth: YearMonth? = null,
     val totals: Totals = Totals(Money.ZERO, Money.ZERO),
     val byCategory: List<CategoryTotal> = emptyList(),
+    /** Transações de cada categoria do mês (abrem ao tocar na categoria). */
+    val categoryTransactions: Map<Category, List<TransactionView>> = emptyMap(),
     val evolution: List<MonthPoint> = emptyList(),
     val topExpenses: List<TransactionView> = emptyList(),
     val recurring: List<RecurringExpense> = emptyList(),
@@ -55,7 +58,12 @@ class SummariesViewModel @Inject constructor(
             earliestMonth = txs.minOfOrNull { it.date }?.let(YearMonth::from),
             totals = SummaryCalculator.totals(monthTxs),
             byCategory = SummaryCalculator.byCategory(monthTxs),
-            evolution = SummaryCalculator.monthlySeries(txs, month, EVOLUTION_MONTHS),
+            categoryTransactions = SummaryCalculator.transactionsByCategory(monthTxs),
+            evolution = SummaryCalculator.monthlySeries(
+                txs,
+                SummaryCalculator.evolutionEnd(month, YearMonth.from(BrazilTime.today(clock)), EVOLUTION_MONTHS),
+                EVOLUTION_MONTHS,
+            ),
             topExpenses = SummaryCalculator.topExpenses(monthTxs, TOP_COUNT),
             recurring = RecurringDetector.detect(txs, month),
             hasAnyTransaction = txs.isNotEmpty(),
@@ -67,7 +75,9 @@ class SummariesViewModel @Inject constructor(
         val current = YearMonth.from(BrazilTime.today(clock))
         if (selectedMonth.value < current) selectedMonth.value = selectedMonth.value.plusMonths(1)
     }
-    fun selectMonth(month: YearMonth) { selectedMonth.value = month }
+    fun selectMonth(month: YearMonth) {
+        if (month <= YearMonth.from(BrazilTime.today(clock))) selectedMonth.value = month
+    }
 
     private companion object {
         const val EVOLUTION_MONTHS = 6

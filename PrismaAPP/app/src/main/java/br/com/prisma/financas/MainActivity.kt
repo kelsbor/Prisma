@@ -1,7 +1,7 @@
 package br.com.prisma.financas
 
+import br.com.prisma.financas.ui.components.ValuesVisibility
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,8 +28,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Bloqueia prints, gravação de tela e a miniatura em "Recentes".
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        ValuesVisibility.init(this)
 
         setContent {
             PrismaTheme {

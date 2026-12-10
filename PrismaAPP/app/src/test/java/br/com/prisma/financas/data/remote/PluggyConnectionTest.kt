@@ -68,6 +68,18 @@ class PluggyConnectionTest {
         assertEquals(PluggyFixtures.ITEM_ID, accReq.url.queryParameter("itemId"))
     }
 
+    @Test fun `connect token para o widget`() = runTest {
+        enqueue(200, PluggyFixtures.auth("key-1"))
+        enqueue(200, """{"accessToken":"ct-1"}""")
+
+        assertEquals("ct-1", source.createConnectToken(PluggyFixtures.CREDENTIALS))
+        assertEquals("/auth", server.takeRequest().url.encodedPath)
+        val req = server.takeRequest()
+        assertEquals("/connect_token", req.url.encodedPath)
+        assertEquals("POST", req.method)
+        assertEquals("key-1", req.headers[PluggyApi.API_KEY_HEADER])
+    }
+
     @Test fun `credenciais invalidas`() = runTest {
         enqueue(401, PluggyFixtures.error(401))
         val result = source.testConnection(PluggyFixtures.CREDENTIALS)

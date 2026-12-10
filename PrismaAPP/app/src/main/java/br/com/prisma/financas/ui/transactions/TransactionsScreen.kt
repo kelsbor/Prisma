@@ -1,5 +1,7 @@
 package br.com.prisma.financas.ui.transactions
 
+import br.com.prisma.financas.ui.components.ValuesVisibilityButton
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +56,7 @@ fun TransactionsScreen(viewModel: TransactionsViewModel = hiltViewModel()) {
     val f = state.filters
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Transações") })
+        TopAppBar(title = { Text("Transações") }, actions = { ValuesVisibilityButton() })
 
         OutlinedTextField(
             value = f.query,

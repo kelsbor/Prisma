@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import br.com.prisma.financas.data.remote.EmbeddedPluggyApp
 import br.com.prisma.financas.ui.credentials.CredentialsScreen
 import br.com.prisma.financas.ui.onboarding.GuideScreen
 import br.com.prisma.financas.ui.onboarding.WelcomeScreen
@@ -37,7 +39,13 @@ fun PrismaRootNavHost(navController: NavHostController, onboardingCompleted: Boo
         startDestination = if (onboardingCompleted) MainRoute else WelcomeRoute,
     ) {
         composable<WelcomeRoute> { entry ->
-            WelcomeScreen(onStart = entry.ifResumed { navController.navigate(GuideRoute(showContinue = true)) })
+            WelcomeScreen(
+                onStart = entry.ifResumed {
+                    // Com a aplicação Pluggy embutida não há credenciais a obter: vai direto para o login.
+                    if (EmbeddedPluggyApp.fromBuildConfig.isConfigured) navController.navigate(CredentialsRoute(isOnboarding = true))
+                    else navController.navigate(GuideRoute(showContinue = true))
+                },
+            )
         }
         composable<GuideRoute> { entry ->
             GuideScreen(
@@ -104,7 +112,8 @@ private fun MainScaffold(onOpenCredentials: () -> Unit) {
             navController = navController,
             startDestination = HomeRoute,
             // Só o inset inferior: cada tela tem sua TopAppBar, que já trata a status bar.
-            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+            // consumeWindowInsets: o imePadding das telas desconta a barra inferior (o campo fica colado no teclado).
+            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()).consumeWindowInsets(innerPadding),
         ) {
             composable<HomeRoute> { HomeScreen(onOpenTransactions = { goToTab(TransactionsRoute) }) }
             composable<TransactionsRoute> { TransactionsScreen() }

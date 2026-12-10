@@ -1,5 +1,6 @@
 package br.com.prisma.financas.data.source
 
+import br.com.prisma.financas.domain.category.CategoryFixes
 import br.com.prisma.financas.core.money.Money
 import br.com.prisma.financas.core.time.BrazilTime
 import br.com.prisma.financas.data.remote.dto.AccountDto
@@ -56,6 +57,9 @@ object PluggyMappers {
         val description = dto.description?.trim().takeUnless { it.isNullOrEmpty() }
             ?: dto.descriptionRaw?.trim().takeUnless { it.isNullOrEmpty() }
             ?: "Sem descrição"
+        val (categoryId, categoryName) = CategoryFixes.fix(
+            dto.categoryId, dto.category, dto.type, description, dto.descriptionRaw, dto.merchant?.name, dto.merchant?.businessName,
+        )
         return SourceTransaction(
             id = dto.id,
             accountId = dto.accountId ?: accountId,
@@ -68,8 +72,8 @@ object PluggyMappers {
             currencyCode = dto.currencyCode ?: "BRL",
             type = dto.type.uppercase(),
             status = dto.status?.uppercase() ?: "POSTED",
-            pluggyCategoryId = dto.categoryId,
-            pluggyCategory = dto.category,
+            pluggyCategoryId = categoryId,
+            pluggyCategory = categoryName,
             merchantName = dto.merchant?.name?.takeIf { it.isNotBlank() } ?: dto.merchant?.businessName?.takeIf { it.isNotBlank() },
             installmentNumber = dto.creditCardMetadata?.installmentNumber,
             totalInstallments = dto.creditCardMetadata?.totalInstallments,

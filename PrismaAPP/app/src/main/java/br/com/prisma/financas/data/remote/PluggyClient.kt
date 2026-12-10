@@ -4,6 +4,7 @@ import br.com.prisma.financas.core.time.Clock
 import br.com.prisma.financas.data.remote.dto.AccountsResponse
 import br.com.prisma.financas.data.remote.dto.AuthRequest
 import br.com.prisma.financas.data.remote.dto.CategoryDto
+import br.com.prisma.financas.data.remote.dto.ConnectTokenRequest
 import br.com.prisma.financas.data.remote.dto.ItemDto
 import br.com.prisma.financas.data.remote.dto.PluggyErrorDto
 import br.com.prisma.financas.data.remote.dto.TransactionDto
@@ -33,7 +34,7 @@ class PluggyClient @Inject constructor(
     private val api: PluggyApi,
     private val clock: Clock,
 ) {
-    enum class CallKind { AUTH, ITEM, ACCOUNTS, TRANSACTIONS, CATEGORIES }
+    enum class CallKind { AUTH, CONNECT_TOKEN, ITEM, ACCOUNTS, TRANSACTIONS, CATEGORIES }
 
     private class CachedKey(val fingerprint: String, val apiKey: String, val obtainedAt: Long)
 
@@ -59,6 +60,13 @@ class PluggyClient @Inject constructor(
 
     fun clearCachedKey() {
         cached = null
+    }
+
+    /** Token de uso único (vale 30 min) para abrir o Pluggy Connect e criar uma conexão nova. */
+    suspend fun connectToken(credentials: PluggyCredentials): String {
+        val token = authorized(credentials, CallKind.CONNECT_TOKEN) { api.connectToken(it, ConnectTokenRequest()).accessToken }
+        if (token.isBlank()) throw SourceException(SourceError.UnexpectedResponse)
+        return token
     }
 
     suspend fun item(credentials: PluggyCredentials, itemId: String): ItemDto =

@@ -1,6 +1,7 @@
 package br.com.prisma.financas.data.sync
 
 import androidx.room.withTransaction
+import br.com.prisma.financas.assistant.AgentDataSync
 import br.com.prisma.financas.core.time.BrazilTime
 import br.com.prisma.financas.core.time.Clock
 import br.com.prisma.financas.data.local.AppDatabase
@@ -48,6 +49,7 @@ class SyncManager @Inject constructor(
     private val db: AppDatabase,
     private val clock: Clock,
     @ApplicationScope private val appScope: CoroutineScope,
+    private val agentData: AgentDataSync,
 ) {
     private val mutex = Mutex()
     private val _isRunning = MutableStateFlow(false)
@@ -91,6 +93,8 @@ class SyncManager @Inject constructor(
                 else "Não foi possível atualizar ${failed.size} conexão(ões): ${it.userMessage()}"
             }
             store.recordSyncSuccess(clock.nowMillis(), partial)
+            // Modo agentes: já leva os dados novos para o PC, sem esperar a próxima pergunta no chat.
+            appScope.launch { agentData.syncIfNeeded() }
             return SyncOutcome.Success(failed)
         } catch (e: SourceException) {
             store.recordSyncFailure(e.error.userMessage())

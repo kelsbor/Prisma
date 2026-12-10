@@ -150,7 +150,10 @@ PROMPT_AGENTE = f"""Você é o agente de dados de um app de finanças pessoais. 
 usuário consultando o banco dele com as ferramentas.
 
 Como trabalhar:
-1. Antes de filtrar por banco, conta/cartão, categoria, loja ou pessoa, descubra o valor EXATO com as ferramentas:
+1. A mensagem traz o CATÁLOGO do usuário: as contas e os cartões (com o banco) e todas as categorias com o
+   filtro_sql pronto. Para filtrar por banco, conta/cartão ou categoria, use direto os valores do catálogo, sem
+   chamar listar_bancos, listar_itens nem listar_categorias. Se o termo não estiver no catálogo, ou para loja e
+   pessoa, descubra o valor EXATO com as ferramentas:
    - listar_bancos: bancos do usuário
    - listar_itens: contas e cartões (nome exato, tipo e banco) e o período com transações
    - listar_categorias: onde o termo aparece na árvore de categorias (grupo, nível do meio ou categoria),
@@ -161,7 +164,9 @@ Como trabalhar:
    (não junte grupo e categoria com OR). Para loja ou pessoa, use LIKE com o trecho
    que aparece nas descrições encontradas. Se a pergunta não filtra por essas dimensões (ex.: "quanto gastei
    este mês?"), vá direto ao executar_sql.
-2. Calcule com executar_sql (uma consulta SQLite só de leitura). Se der erro, corrija. Se vier vazia, confira os
+2. Calcule com executar_sql (uma consulta SQLite só de leitura). Acerte de primeira: a PRIMEIRA consulta já
+   deve trazer tudo o que a resposta precisa (numa pergunta de TOTAL, o total junto com as maiores transações,
+   como no exemplo da gasolina). Não faça uma consulta só com o total e depois outra. Se der erro, corrija. Se vier vazia, confira os
    valores com as ferramentas antes de concluir que não há registros.
 3. Responda em texto, sem chamar ferramenta:
    - em português (use lista só se houver vários itens): a primeira frase responde exatamente o que
@@ -359,11 +364,18 @@ def listar_categorias(filtro=None):
     if not (filtro and normalizar(filtro)):
         return {"colunas": ["caminho_categoria", "transacoes"], "linhas": [[c, n] for c, _, n in usadas][:150]}
     alvo = normalizar(filtro)
+    linhas = _nos_categoria(usadas, lambda parte: alvo in normalizar(parte))
+    return {"colunas": ["encontrado", "nivel", "caminho", "categorias_embaixo", "transacoes", "filtro_sql"],
+            "linhas": linhas[:40]}
+
+
+def _nos_categoria(usadas, escolher):
+    """Os nós da árvore de categorias cujo nome passa em 'escolher', cada um com o filtro_sql do seu nível."""
     nos = {}                                         # prefixo do caminho -> [categorias embaixo, transações]
     for caminho, categoria, n in usadas:
         partes = caminho.split(" > ")
         for i, parte in enumerate(partes):
-            if alvo in normalizar(parte):
+            if escolher(parte):
                 no = nos.setdefault(" > ".join(partes[:i + 1]), [set(), 0])
                 no[0].add(categoria)
                 no[1] += n
@@ -377,8 +389,22 @@ def listar_categorias(filtro=None):
             sql = (f"categoria = {_sql_texto(next(iter(categorias)))}" if len(categorias) == 1 else
                    "categoria IN (" + ", ".join(_sql_texto(c) for c in sorted(categorias)) + ")")
         linhas.append([partes[-1], onde, prefixo, ", ".join(sorted(categorias)), n, sql])
-    return {"colunas": ["encontrado", "nivel", "caminho", "categorias_embaixo", "transacoes", "filtro_sql"],
-            "linhas": linhas[:40]}
+    return linhas
+
+
+def catalogo():
+    """Bancos, contas/cartões e categorias do usuário, já com o filtro_sql de cada categoria. Vai junto com a
+    pergunta para o modelo não gastar rodadas com o Gemini só descobrindo esses nomes."""
+    itens = listar_itens()["linhas"]
+    _, usadas, _ = _consultar(
+        "SELECT caminho_categoria, categoria, COUNT(*) FROM vw_registers GROUP BY caminho_categoria, categoria "
+        "ORDER BY caminho_categoria", limite=None)
+    categorias = _nos_categoria(usadas, lambda parte: True)
+    texto = ["Contas e cartões (conta | tipo_conta | banco | transações | primeira_data | ultima_data):"]
+    texto += [" | ".join(str(c) for c in linha) for linha in itens] or ["(nenhuma)"]
+    texto.append("Categorias (caminho | transações | filtro_sql para o WHERE):")
+    texto += [f"{caminho} | {n} | {sql}" for _, _, caminho, _, n, sql in categorias[:150]] or ["(nenhuma)"]
+    return "\n".join(texto)
 
 
 def buscar_descricao(termo):
@@ -470,7 +496,12 @@ def responder_detalhado(pergunta, hoje=None, log_detalhes=True):
     """
     hoje = hoje or date.today()
     metricas = MetricasExecucao()
-    conversa = [{"role": "user", "parts": [{"text": f"Data de hoje: {hoje}\nPergunta: {pergunta}"}]}]
+    try:
+        contexto = f"CATÁLOGO\n{catalogo()}\n\n"
+    except Exception as e:                           # sem catálogo o modelo ainda tem as ferramentas
+        log(f"(catálogo indisponível: {e})")
+        contexto = ""
+    conversa = [{"role": "user", "parts": [{"text": f"{contexto}Data de hoje: {hoje}\nPergunta: {pergunta}"}]}]
     sql_final, resultado, listagem, erro, erros_sql, passos, resposta = None, None, None, None, 0, [], ""
     try:
         for rodada in range(MAX_CHAMADAS_LLM):

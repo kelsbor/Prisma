@@ -29,6 +29,12 @@ android {
 
         buildConfigField("String", "ASSISTANT_URL", "\"${localProp("assistant.url")}\"")
         buildConfigField("String", "ASSISTANT_TOKEN", "\"${localProp("assistant.token")}\"")
+        // "agentes": o chat fala com o orquestrador no PC (projeto_agentes, ./prisma ponte); vazio: assistente do app (agent/).
+        buildConfigField("String", "ASSISTANT_MODE", "\"${localProp("assistant.mode")}\"")
+        // Aplicação Pluggy do app (pluggy.clientId/pluggy.clientSecret no local.properties). Preenchidas, a pessoa só
+        // faz login no widget do Meu Pluggy, sem digitar credenciais. O segredo fica dentro do APK: só para demo/uso pessoal.
+        buildConfigField("String", "PLUGGY_CLIENT_ID", "\"${localProp("pluggy.clientId")}\"")
+        buildConfigField("String", "PLUGGY_CLIENT_SECRET", "\"${localProp("pluggy.clientSecret")}\"")
     }
 
     buildTypes {
@@ -58,6 +64,7 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit) // script no início da página do OAuth (Pluggy Connect)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
