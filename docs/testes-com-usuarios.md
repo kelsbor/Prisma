@@ -31,7 +31,6 @@ Verificar, com pessoas do público-alvo, se o Prisma **amplia a capacidade de en
 ## 4. Preparação (facilitador, 10 minutos antes)
 
 ```bash
-cd projeto_agentes
 ./prisma.sh demo                 # Windows: .\prisma.ps1 demo — cria os dados da Ana e mostra o GABARITO
 ```
 

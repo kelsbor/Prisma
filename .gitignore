@@ -1,4 +1,4 @@
-# Raiz do repositório Prisma (projeto_agentes + PrismaAPP + agente-sql)
+# Raiz do repositório Prisma (projeto_agentes, com o agente_sql dentro, + PrismaAPP)
 # Dados e segredos locais: nunca versionar
 *.db
 *.db-wal

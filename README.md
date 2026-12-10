@@ -19,7 +19,7 @@ O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance)
 
 | Item | Onde está |
 |---|---|
-| **Arquitetura** | [`docs/arquitetura-e-apis.md`](docs/arquitetura-e-apis.md): componentes, decisões técnicas com evidências, fluxo de uma pergunta e organização modular; diagramas em `projeto_agentes/docs/` |
+| **Arquitetura** | [`docs/arquitetura-e-apis.md`](docs/arquitetura-e-apis.md): componentes, decisões técnicas com evidências, fluxo de uma pergunta e organização modular; diagramas em `docs/` |
 | **APIs** | [`docs/arquitetura-e-apis.md`](docs/arquitetura-e-apis.md#2-apis-externas): Pluggy, Banco Central e Gemini (o que recebem, limites e o que acontece quando falham) e as ferramentas MCP entre os agentes |
 | **MLOps** | [`docs/mlops.md`](docs/mlops.md): CI no GitHub Actions, avaliações (roteamento, RAG, SQL), telemetria de latência, tokens e custo, versionamento e custo × benefício |
 | **Avaliação ética (LGPD e viés)** | [`docs/etica-lgpd-e-vies.md`](docs/etica-lgpd-e-vies.md): dados tratados, princípios da LGPD no código, o que vai ao Gemini, viés medido da base de conhecimento, bem-estar e limites de autonomia |
@@ -30,12 +30,12 @@ O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance)
 | Pasta | O que é | Tecnologia | Documentação |
 |---|---|---|---|
 | [`PrismaAPP/`](PrismaAPP) | **App Android** de finanças pessoais (Início, Transações, Resumos, Assistente e Ajustes) e o **servidor do assistente** text-to-SQL do app | Kotlin, Jetpack Compose, Room, Hilt · Python, FastAPI, Gemini | [README do app](PrismaAPP/README.md) |
-| [`agente-sql/`](agente-sql) | **Download dos dados da Pluggy** para um banco local e um **agente SQL simples**, com métricas e benchmark | Python (biblioteca padrão), MCP | [README do agente-sql](agente-sql/README.md) |
+| [`projeto_agentes/agente_sql/`](projeto_agentes/agente_sql) | **Download dos dados da Pluggy** para um banco local e um **agente SQL simples**, com métricas e benchmark | Python (biblioteca padrão), MCP | [README do agente-sql](projeto_agentes/agente_sql/README.md) |
 | [`projeto_agentes/`](projeto_agentes) | **Orquestrador** (LangGraph) e **agentes MCP locais**: Especialista (RAG com 37 materiais de educação financeira), Indicadores (Banco Central) e Consultas (SQL validado), com o `prisma.sh`/`prisma.ps1` que sobe tudo | Python, MCP, Chroma, Gemini | [README dos agentes](projeto_agentes/README.md) |
 
 ## Arquitetura
 
-![Arquitetura do Prisma](projeto_agentes/docs/arquitetura.svg)
+![Arquitetura do Prisma](docs/arquitetura.svg)
 
 **Como as partes se conectam:**
 
@@ -46,7 +46,7 @@ O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance)
 - **O app conversa com o seu assistente.** O app manda a pergunta ao servidor do assistente, recebe o SQL, executa no próprio celular e manda só o resultado para o servidor redigir a resposta. Os dados financeiros ficam no aparelho.
 - **Um `.env` único** em `projeto_agentes/` guarda as credenciais da Pluggy, a chave do Gemini e o token do app, e serve aos agentes, ao `agente-sql` e ao servidor do assistente (quando sobe pelo `prisma.sh`).
 
-![Dados da Pluggy](projeto_agentes/docs/dados-pluggy.svg)
+![Dados da Pluggy](docs/dados-pluggy.svg)
 
 ### Os agentes
 
@@ -64,9 +64,8 @@ O Prisma reúne as contas e os cartões da pessoa pela **Pluggy** (Open Finance)
 ### Computador: agentes e dados (Linux, WSL ou Windows)
 
 ```bash
-cd projeto_agentes
 ./prisma.sh iniciar          # cria o .venv, instala, cria o .env e sobe os 3 agentes
-nano .env                    # PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLUGGY_ITEM_IDS e GOOGLE_API_KEY
+nano projeto_agentes/.env    # PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLUGGY_ITEM_IDS e GOOGLE_API_KEY
 ./prisma.sh pluggy           # baixa contas e transações da Pluggy
 ./prisma.sh indexar          # monta o índice da base de conhecimento
 ./prisma.sh reiniciar
@@ -94,8 +93,7 @@ O app funciona sem o servidor; só a aba **Assistente** depende dele.
 ### Testes
 
 ```bash
-cd projeto_agentes && ./prisma.sh testes          # agentes (sem internet); também rodam no CI a cada push
-cd agente-sql && python -m pytest                 # agente-sql e métricas
+./prisma.sh testes                                # agentes e agente-sql (sem internet); também rodam no CI a cada push
 cd PrismaAPP && ./gradlew test                    # app (testes unitários)
 cd PrismaAPP/agent && uv run pytest               # servidor do assistente
 ```
@@ -115,22 +113,24 @@ cd PrismaAPP/agent && uv run pytest               # servidor do assistente
 Prisma/
 ├── .gitignore            # bloqueia .env, bancos *.db e config.json em todo o repositório
 ├── .github/workflows/    # CI: verificações e testes a cada push
-├── docs/                 # entregável: arquitetura e APIs, MLOps, ética (LGPD e viés), testes com usuários
+├── docs/                 # entregável: arquitetura e APIs, MLOps, ética (LGPD e viés), testes com usuários;
+│                         # diagramas (python docs/gerar_diagramas.py) e contexto técnico
+├── prisma.sh             # sobe e controla os agentes; pluggy, app, sql (Linux/WSL); entra em projeto_agentes/
+├── prisma.ps1            # o mesmo, para Windows
+├── .vscode/              # tarefas, depuração e MCP no VS Code
 ├── PrismaAPP/
 │   ├── app/              # app Android (Kotlin, Compose, Room)
 │   └── agent/            # servidor do assistente text-to-SQL (FastAPI)
-├── agente-sql/           # gerar_banco.py (Pluggy), agente SQL, servidor MCP, métricas e benchmark
 └── projeto_agentes/
     ├── orquestrador/     # LangGraph: barreiras, roteamento, guardião, histórico e avaliação do roteamento
     ├── especialista/     # RAG, resumo do mês, avaliação da busca
     ├── indicadores/      # API do Banco Central
     ├── consultas/        # SQL validado com o código do assistente do app
+    ├── agente_sql/       # gerar_banco.py (Pluggy), agente SQL, servidor MCP, métricas e benchmark
     ├── comum/            # .env único, telemetria, servidor HTTP com token
     ├── demo/             # dados fictícios da "Ana" para demonstração e testes com usuários
     ├── base_conhecimento/
-    ├── docs/             # diagramas (python docs/gerar_diagramas.py)
-    ├── prisma.sh         # sobe e controla os agentes; pluggy, app, sql (Linux/WSL)
-    ├── prisma.ps1        # o mesmo, para Windows
+    ├── tests/            # testes dos agentes; tests/agente_sql/ para o agente-sql
     └── .env.example      # modelo do .env único
 ```
 

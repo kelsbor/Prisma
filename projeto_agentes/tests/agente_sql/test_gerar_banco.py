@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "agente_sql"))
 
 import agente  # noqa: E402
 import gerar_banco  # noqa: E402

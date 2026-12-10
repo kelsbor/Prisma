@@ -1,5 +1,5 @@
 # Agentes (MCP) e serviços HTTP locais
-mcp==2.3.0
+mcp==2.3.0               # também o servidor_mcp.py do agente_sql (o resto dele usa só a biblioteca padrão)
 uvicorn[standard]==0.32.1
 
 # Especialista: RAG (Chroma) e Gemini

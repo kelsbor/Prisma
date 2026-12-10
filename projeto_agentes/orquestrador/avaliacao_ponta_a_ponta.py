@@ -25,8 +25,8 @@ from pydantic import BaseModel, Field
 from comum import telemetria
 
 ARQUIVO = Path(__file__).with_name("casos_ponta_a_ponta.jsonl")
-CASOS_SQL = Path(__file__).resolve().parents[2] / "agente-sql" / "benchmark" / "casos.jsonl"
-BANCO_MOCK = Path(__file__).resolve().parents[2] / "agente-sql" / "prisma.db"
+CASOS_SQL = Path(__file__).resolve().parents[1] / "agente_sql" / "benchmark" / "casos.jsonl"
+BANCO_MOCK = Path(__file__).resolve().parents[1] / "agente_sql" / "prisma.db"
 CASOS_SQL_PREFERIDOS = (0, 1, 3, 4, 5, 6, 9, 11, 13, 14, 17, 20, 21, 25, 26, 29)
 CASOS_SQL_ADICIONAIS = 16
 _BRL = re.compile(r"R\$\s*(-?\s*)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?")
@@ -173,7 +173,7 @@ def _casos_do_banco(banco: Path, hoje: date, quantidade: int = CASOS_SQL_ADICION
                 "rota": "agentes",
                 "destinos": ["dados"],
                 "referencia": identificador,
-                "origem": "agente-sql/benchmark/casos.jsonl",
+                "origem": "agente_sql/benchmark/casos.jsonl",
                 "criterios": "Responda usando os dados da base sintética e preserve os valores e o período pedidos.",
             })
             referencias[identificador] = fatos
