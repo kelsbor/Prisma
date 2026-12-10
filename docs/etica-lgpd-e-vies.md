@@ -24,9 +24,9 @@ Esta avaliação foi feita a partir do que o código faz hoje (não do que prete
 | Dado | Origem | Onde fica | Quem acessa |
 |---|---|---|---|
 | Contas, cartões, saldos, limites e transações (com descrição e estabelecimento) | Pluggy (Open Finance), com o consentimento da pessoa no banco | `~/.prisma/app/prisma.db` no computador (permissão 600) ou o banco Room no celular | agentes, somente leitura |
-| Credenciais da Pluggy (Client ID, Secret, itemId) | a pessoa | `.env` (computador) ou Android Keystore (celular) | `agente-sql/gerar_banco.py`, o app |
+| Credenciais da Pluggy (Client ID, Secret, itemId) | a pessoa | `.env` (computador) ou Android Keystore (celular) | `projeto_agentes/agente_sql/gerar_banco.py`, o app |
 | Perguntas e respostas | a pessoa | memória do orquestrador (some ao reiniciar) e `~/.prisma/logs/prompts.jsonl` | Especialista (registro de prompts) |
-| Telemetria | o sistema | `~/.prisma/logs/telemetria.jsonl` e `agente-sql/metricas.db` | só tempos, tokens e rotas, **sem conteúdo** |
+| Telemetria | o sistema | `~/.prisma/logs/telemetria.jsonl` e `projeto_agentes/agente_sql/metricas.db` | só tempos, tokens e rotas, **sem conteúdo** |
 
 Dados financeiros não estão na lista de dados sensíveis da LGPD (art. 5º, II), mas são protegidos por sigilo bancário (Lei Complementar 105/2001) e, no Open Finance, pelas regras de consentimento do Banco Central (Resolução Conjunta nº 1/2020). Na prática, tratamos esses dados com o mesmo cuidado de dados sensíveis.
 
@@ -37,7 +37,7 @@ Dados financeiros não estão na lista de dados sensíveis da LGPD (art. 5º, II
 | Finalidade | dados usados só para responder às perguntas da própria pessoa | prompts dos agentes |
 | Necessidade (minimização) | o Especialista só recebe os dados da pessoa quando ela pede orientação sobre a própria situação (`--com-dados` / `usar_meus_dados`) | `especialista/app.py`, `orquestrador/grafo.py` |
 | Transparência | a resposta diz o período considerado e cita as fontes; `especialista prompts` mostra exatamente o que foi enviado | `especialista/log_prompts.py` |
-| Segurança (art. 46) | banco aberto somente leitura (`mode=ro`, `query_only`, autorizador do SQLite no agente-sql); serviços só em `127.0.0.1` com token; `.env`, `*.db` e `config.json` bloqueados no `.gitignore` | `comum/servidor_http.py`, `agente-sql/guardas.py`, `.gitignore` |
+| Segurança (art. 46) | banco aberto somente leitura (`mode=ro`, `query_only`, autorizador do SQLite no agente-sql); serviços só em `127.0.0.1` com token; `.env`, `*.db` e `config.json` bloqueados no `.gitignore` | `comum/servidor_http.py`, `projeto_agentes/agente_sql/guardas.py`, `.gitignore` |
 | Prevenção | guardião confere todo R$ e % das respostas; telemetria não guarda conteúdo | `orquestrador/guardas.py`, `comum/telemetria.py` |
 | Qualidade dos dados | os números vêm do SQL e do Banco Central; a IA só escreve o texto | `especialista/dados.py`, `indicadores/` |
 

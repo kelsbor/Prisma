@@ -9,7 +9,7 @@ Tipos de evento:
   - "pergunta": uma pergunta inteira no orquestrador (ms_total, tempos por etapa, rota, destinos, guardião)
 
 O resumo (python -m orquestrador custos) junta esses eventos com as métricas que o agente-sql já grava em
-../agente-sql/metricas.db. O custo só aparece se os preços estiverem no .env (PRISMA_PRECO_ENTRADA_1M e
+agente_sql/metricas.db. O custo só aparece se os preços estiverem no .env (PRISMA_PRECO_ENTRADA_1M e
 PRISMA_PRECO_SAIDA_1M, em US$ por 1 milhão de tokens, conforme a tabela de preços do Gemini).
 """
 
@@ -286,7 +286,7 @@ def _custo(entrada: int, saida: int) -> float | None:
 
 
 def _agente_sql(desde: datetime | None) -> dict | None:
-    banco = RAIZ.parent / "agente-sql" / "metricas.db"
+    banco = RAIZ / "agente_sql" / "metricas.db"
     if not banco.exists():
         return None
     try:

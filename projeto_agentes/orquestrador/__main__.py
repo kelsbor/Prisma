@@ -25,7 +25,7 @@ av.add_argument("--pausa", type=float, default=4.0,
 avp = sub.add_parser("avaliar-ponta-a-ponta", help="avalia respostas do orquestrador usando dados fictícios")
 avp.add_argument("--sem-juiz", action="store_true", help="omite o juiz LLM (avaliações ficam mais rápidas e baratas)")
 avp.add_argument("--banco-mock", action="store_true",
-                 help="adiciona 16 casos com gabaritos calculados no snapshot de agente-sql/prisma.db")
+                 help="adiciona 16 casos com gabaritos calculados no snapshot de agente_sql/prisma.db")
 avp.add_argument("--json", action="store_true")
 cu = sub.add_parser("custos", help="latência, tokens e custo do Gemini registrados pela telemetria")
 cu.add_argument("--dias", type=int, help="só os últimos N dias")

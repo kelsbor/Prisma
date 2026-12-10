@@ -21,7 +21,7 @@ O projeto parte de uma pergunta: a inteligência artificial vai **substituir** o
 - [Segurança e LGPD](#segurança-e-lgpd)
 - [Guardrails](#guardrails)
 - [MLOps: avaliações, telemetria e CI](#mlops-avaliações-telemetria-e-ci)
-- [Contexto técnico e métricas](docs/context.md)
+- [Contexto técnico e métricas](../docs/context.md)
 - [Testes](#testes)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Problemas comuns](#problemas-comuns)
@@ -42,12 +42,12 @@ O projeto parte de uma pergunta: a inteligência artificial vai **substituir** o
 
 ## Arquitetura
 
-![Arquitetura do Prisma: orquestrador, agentes MCP, banco local da Pluggy e o assistente do PrismaAPP](docs/arquitetura.svg)
+![Arquitetura do Prisma: orquestrador, agentes MCP, banco local da Pluggy e o assistente do PrismaAPP](../docs/arquitetura.svg)
 
 | Parte | Porta | O que faz | Usa IA? |
 |---|---|---|---|
 | **Orquestrador** | 8008 (ou CLI) | Ponto de entrada único: bloqueia manipulação e o que não for finanças, escolhe os agentes, chama-os em paralelo por MCP e confere todo R$ e % antes de responder (guardião). | Gemini (classificar e juntar) |
-| **agente-sql** (`../agente-sql`) | — | Baixa contas, cartões e transações da Pluggy para o banco local (`./prisma.sh pluggy`). Também responde perguntas com SQL, incluindo saldo, fatura e limite. | Gemini (só nas perguntas) |
+| **agente-sql** (`agente_sql/`) | — | Baixa contas, cartões e transações da Pluggy para o banco local (`./prisma.sh pluggy`). Também responde perguntas com SQL, incluindo saldo, fatura e limite. | Gemini (só nas perguntas) |
 | **Especialista** | 8002 | Responde dúvidas de educação financeira com RAG sobre 37 materiais, usando, se pedido, o resumo do mês da pessoa e as taxas do Banco Central. | Gemini (opcional) |
 | **Indicadores** | 8004 | Busca dados oficiais na API pública do Banco Central: juros do rotativo, do cheque especial e do crédito pessoal, Selic e inflação. Simula rendimento, aportes, financiamento e amortização. | Não |
 | **Consultas** | 8006 | Responde perguntas exatas sobre os gastos com o assistente text-to-SQL do PrismaAPP: SQL validado, banco somente leitura e conferência dos valores. | Gemini |
@@ -63,7 +63,7 @@ Três princípios guiam o desenho:
 
 ## Os dados: Pluggy
 
-![Dados da Pluggy: o gerar_banco.py baixa para um banco local que os agentes leem](docs/dados-pluggy.svg)
+![Dados da Pluggy: o gerar_banco.py baixa para um banco local que os agentes leem](../docs/dados-pluggy.svg)
 
 O `./prisma.sh pluggy` roda o `gerar_banco.py` do agente-sql: ele se autentica na API da Pluggy com o Client ID e o Client Secret, lê as categorias e, para cada banco conectado (`PLUGGY_ITEM_IDS`), as contas, os cartões e todas as transações. O resultado é um SQLite em `~/.prisma/app/prisma.db` com:
 
@@ -87,7 +87,7 @@ Também dá para usar o banco do celular: copie o `prisma.db` do app (Android St
 
 ### Agente Especialista
 
-![Fluxo do Agente Especialista](docs/agente-especialista.svg)
+![Fluxo do Agente Especialista](../docs/agente-especialista.svg)
 
 Responde dúvidas de educação financeira com RAG (busca numa base de conhecimento) e, quando a pessoa pede, com os números dela.
 
@@ -112,7 +112,7 @@ Código: `especialista/rag.py`, `dados.py`, `agente.py`, `log_prompts.py` e `app
 
 ### Agente de Indicadores
 
-![Fluxo do Agente de Indicadores](docs/agente-indicadores.svg)
+![Fluxo do Agente de Indicadores](../docs/agente-indicadores.svg)
 
 Integra o Prisma à **API pública do Banco Central** (SGS, Sistema Gerenciador de Séries Temporais), que é gratuita e não exige chave. Com ele, o Especialista fala de juros com dado oficial e atual, e não com o que está escrito em material antigo.
 
@@ -161,7 +161,7 @@ Código: `indicadores/series.py` (códigos das séries), `bcb.py` (API e cache),
 
 ### Agente de Consultas
 
-![Fluxo do Agente de Consultas](docs/agente-consultas.svg)
+![Fluxo do Agente de Consultas](../docs/agente-consultas.svg)
 
 Responde perguntas exatas sobre os gastos: "quanto gastei com mercado em outubro?", "quais foram minhas 5 maiores compras?". Em vez de pedir ao LLM que faça contas, o agente faz o Gemini **escrever uma consulta SQL**, que é validada e executada no banco da Pluggy.
 
@@ -219,12 +219,12 @@ Código: `orquestrador/grafo.py` (grafo e prompts), `agentes.py` (chamadas MCP),
 
 ### agente-sql
 
-A pasta `agente-sql/` do repositório (ao lado de `projeto_agentes/` e `PrismaAPP/`) é o agente text-to-SQL simples da equipe. Ele faz duas coisas:
+A pasta `agente_sql/` (dentro de `projeto_agentes/`) é o agente text-to-SQL simples da equipe. Ele faz duas coisas:
 
 - **Baixa os dados da Pluggy** (`gerar_banco.py`): é a fonte de dados de todo o Prisma (veja [Os dados: Pluggy](#os-dados-pluggy)).
 - **Responde perguntas com SQL** (`agente.py` e `servidor_mcp.py`, ferramenta MCP `consultar_financas`), incluindo **saldo, fatura atual e limite** dos cartões, que vêm da tabela `account_dim`.
 
-Ele usa o mesmo `.env` único: `GOOGLE_API_KEY`, `GEMINI_MODEL`, `PRISMA_APP_DB` e as credenciais `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e `PLUGGY_ITEM_IDS`. Um `agente-sql/config.json` antigo ainda pode fornecer credenciais, mas não pode sobrescrever o caminho do banco compartilhado.
+Ele usa o mesmo `.env` único: `GOOGLE_API_KEY`, `GEMINI_MODEL`, `PRISMA_APP_DB` e as credenciais `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e `PLUGGY_ITEM_IDS`. Um `agente_sql/config.json` antigo ainda pode fornecer credenciais, mas não pode sobrescrever o caminho do banco compartilhado.
 
 ```bash
 ./prisma.sh pluggy                                   # baixa da Pluggy para ~/.prisma/app/prisma.db
@@ -244,7 +244,7 @@ Ele usa o mesmo `.env` único: `GOOGLE_API_KEY`, `GEMINI_MODEL`, `PRISMA_APP_DB`
 
 O orquestrador usa o agente-sql para os dados da pessoa, porque ele também traz saldo, fatura e limite.
 
-**Métricas e avaliação de qualidade.** `./prisma.sh orquestrador custos` mostra latência, tokens e custo; `./prisma.sh orquestrador avaliar` mede a qualidade do roteamento. Para avaliar o chat ponta a ponta, rode `./prisma.sh orquestrador avaliar-ponta-a-ponta`: o benchmark cria um banco temporário com dados fictícios, confere rota, agentes, fatos e fontes, e usa um juiz Gemini para relevância, completude, especificidade, clareza e segurança. O juiz é complementar e sujeito a variação; `--sem-juiz` o desativa. Para expandir de 9 para 25 casos usando um snapshot de `../agente-sql/prisma.db`, rode `./prisma.sh orquestrador avaliar-ponta-a-ponta --banco-mock`. Esse modo é somente para um banco inteiramente sintético: ele gera gabaritos consultando o snapshot, não usa o CSV legado, não altera o arquivo original e registra o conteúdo de avaliação no Arize AX/Gemini quando a integração está habilitada. Adicione `--sem-juiz` para omitir as chamadas do juiz, sem desativar as chamadas do agente. A base RAG precisa estar indexada (`./prisma.sh indexar`). O modo padrão não consulta nem substitui o banco financeiro pessoal. O agente-sql também tem benchmark isolado: `cd ../agente-sql && python avaliar.py --hoje 2026-11-25`; ele aceita o CSV legado `perguntas_respostas_prisma(in).csv`, mas prefere `benchmark/casos.jsonl`, que gera o gabarito do banco de teste. Veja [`agente-sql/README.md`](../agente-sql/README.md).
+**Métricas e avaliação de qualidade.** `./prisma.sh orquestrador custos` mostra latência, tokens e custo; `./prisma.sh orquestrador avaliar` mede a qualidade do roteamento. Para avaliar o chat ponta a ponta, rode `./prisma.sh orquestrador avaliar-ponta-a-ponta`: o benchmark cria um banco temporário com dados fictícios, confere rota, agentes, fatos e fontes, e usa um juiz Gemini para relevância, completude, especificidade, clareza e segurança. O juiz é complementar e sujeito a variação; `--sem-juiz` o desativa. Para expandir de 9 para 25 casos usando um snapshot de `agente_sql/prisma.db`, rode `./prisma.sh orquestrador avaliar-ponta-a-ponta --banco-mock`. Esse modo é somente para um banco inteiramente sintético: ele gera gabaritos consultando o snapshot, não usa o CSV legado, não altera o arquivo original e registra o conteúdo de avaliação no Arize AX/Gemini quando a integração está habilitada. Adicione `--sem-juiz` para omitir as chamadas do juiz, sem desativar as chamadas do agente. A base RAG precisa estar indexada (`./prisma.sh indexar`). O modo padrão não consulta nem substitui o banco financeiro pessoal. O agente-sql também tem benchmark isolado: `cd projeto_agentes/agente_sql && ../.venv/bin/python avaliar.py --hoje 2026-11-25`; ele aceita o CSV legado `perguntas_respostas_prisma(in).csv`, mas prefere `benchmark/casos.jsonl`, que gera o gabarito do banco de teste. Veja [`agente_sql/README.md`](agente_sql/README.md).
 
 ### Assistente do PrismaAPP
 
@@ -266,7 +266,7 @@ Com o celular no cabo USB, o `./prisma.sh app` faz o `adb reverse tcp:8010 tcp:8
 
 ## Modos de embeddings
 
-![Os três modos de embeddings](docs/modos-embeddings.svg)
+![Os três modos de embeddings](../docs/modos-embeddings.svg)
 
 Embeddings transformam um texto em uma lista de números que representa o seu significado. Textos sobre o mesmo assunto ficam com números parecidos, mesmo com palavras diferentes. O Especialista usa isso duas vezes: no `indexar`, para cada pedaço da base, e no `buscar`/`perguntar`, para a pergunta. O modo é escolhido por `PRISMA_EMBEDDINGS` no `.env`:
 
@@ -450,7 +450,7 @@ Para acrescentar perguntas, inclua linhas no arquivo no formato `{"pergunta": ".
 
 - Linux ou WSL (com o `prisma.sh`) ou **Windows** (com o `prisma.ps1`, veja [No Windows](#no-windows)).
 - **Python 3.10 ou mais novo** (o `prisma.sh` procura `python3.12`, `python3.11` ou `python3.10`).
-- O repositório com as três pastas lado a lado: `projeto_agentes/`, `PrismaAPP/` e `agente-sql/`.
+- O repositório com `projeto_agentes/` (que inclui o `agente_sql/`), `PrismaAPP/` e o `prisma.sh` na raiz.
 - Credenciais da Pluggy (Client ID, Client Secret e o itemId de cada banco) e, para as respostas escritas, uma chave do Gemini (aistudio.google.com).
 - Para o app: Android Studio Rabbit 2 (2026.2.2) ou mais novo e `uv` (`sudo snap install --classic astral-uv`).
 
@@ -459,14 +459,14 @@ Para acrescentar perguntas, inclua linhas no arquivo no formato `{"pergunta": ".
 **1. Suba os agentes** (na 1ª vez cria o `.venv`, instala tudo e cria o `.env`):
 
 ```bash
-cd Prisma/projeto_agentes
+cd Prisma
 ./prisma.sh iniciar
 ```
 
 **2. Preencha o `.env`** e confira sem expor segredos:
 
 ```bash
-nano .env          # GOOGLE_API_KEY, PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLUGGY_ITEM_IDS
+nano projeto_agentes/.env   # GOOGLE_API_KEY, PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET, PLUGGY_ITEM_IDS
 ./prisma.sh env
 ```
 
@@ -497,9 +497,8 @@ No dia a dia: `./prisma.sh iniciar`, `./prisma.sh pluggy` quando quiser dados no
 O `prisma.ps1` faz no Windows o mesmo que o `prisma.sh` faz no Linux, pelo PowerShell ou pelo terminal do VS Code, sem WSL. Os comandos são os mesmos:
 
 ```powershell
-cd projeto_agentes
 .\prisma.ps1 iniciar          # cria o .venv, instala, cria o .env e sobe os 3 agentes
-notepad .env                  # PLUGGY_*, GOOGLE_API_KEY
+notepad projeto_agentes\.env  # PLUGGY_*, GOOGLE_API_KEY
 .\prisma.ps1 pluggy
 .\prisma.ps1 indexar
 .\prisma.ps1 reiniciar
@@ -514,17 +513,17 @@ Antes, instale o **Python 3.12** pelo python.org (marque "Add python.exe to PATH
 
 Se o PowerShell bloquear o script, rode uma vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, ou chame com `powershell -ExecutionPolicy Bypass -File .\prisma.ps1 iniciar`.
 
-**No VS Code (Windows, Linux ou WSL)**, não precisa digitar nada: **Ctrl+Shift+P → Tasks: Run Task** lista as tarefas do `.vscode/tasks.json` (iniciar, parar, status, Pluggy, indexar, testes, perguntar ao Especialista, Consultas, agente-sql, Indicadores e o assistente do app). Cada tarefa usa o `prisma.sh` no Linux e o `prisma.ps1` no Windows. As que fazem perguntas pedem o texto numa caixa.
+**No VS Code (Windows, Linux ou WSL)**, não precisa digitar nada: **Ctrl+Shift+P → Tasks: Run Task** lista as tarefas do `.vscode/tasks.json` (na raiz do repositório) (iniciar, parar, status, Pluggy, indexar, testes, perguntar ao Especialista, Consultas, agente-sql, Indicadores e o assistente do app). Cada tarefa usa o `prisma.sh` no Linux e o `prisma.ps1` no Windows. As que fazem perguntas pedem o texto numa caixa.
 
-No Windows, o `prisma.ps1 iniciar` também cria uma cópia do Python do `.venv` em `.venv\bin\python.exe`, o caminho que o `.vscode/mcp.json` usa, para o chat do VS Code em modo agente achar os agentes nos dois sistemas. Se o chat não os encontrar, selecione o interpretador manualmente (**Python: Select Interpreter → .venv\Scripts\python.exe**).
+No Windows, o `prisma.ps1 iniciar` também cria uma cópia do Python do `.venv` em `projeto_agentes\.venv\bin\python.exe`, o caminho que o `.vscode/mcp.json` usa, para o chat do VS Code em modo agente achar os agentes nos dois sistemas. Se o chat não os encontrar, selecione o interpretador manualmente (**Python: Select Interpreter → projeto_agentes\.venv\Scripts\python.exe**).
 
 ### VS Code
 
-A pasta `.vscode/` já vem pronta: as **tarefas** (Ctrl+Shift+P → Tasks: Run Task) rodam os comandos do `prisma.sh`/`prisma.ps1`, o painel **Executar e Depurar** tem uma configuração para cada comando principal, e o `.vscode/mcp.json` registra o orquestrador, o Especialista, o Indicadores, o Consultas e o agente-sql para o chat em modo agente. Selecione o interpretador `./.venv/bin/python`.
+A pasta `.vscode/`, na raiz do repositório, já vem pronta: as **tarefas** (Ctrl+Shift+P → Tasks: Run Task) rodam os comandos do `prisma.sh`/`prisma.ps1`, o painel **Executar e Depurar** tem uma configuração para cada comando principal, e o `.vscode/mcp.json` registra o orquestrador, o Especialista, o Indicadores, o Consultas e o agente-sql para o chat em modo agente. Selecione o interpretador `./projeto_agentes/.venv/bin/python`.
 
 ## Todos os comandos
 
-Todos rodam em `projeto_agentes/`. `./prisma.sh <agente> ...` usa o Python do `.venv` e equivale a `python -m <agente> ...`. Cada comando mostra a própria ajuda com `--help`.
+Todos rodam da raiz do repositório (o `prisma.sh` entra em `projeto_agentes/`). `./prisma.sh <agente> ...` usa o Python do `.venv` e equivale a `python -m <agente> ...`. Cada comando mostra a própria ajuda com `--help`.
 
 | Comando | O que faz |
 |---|---|
@@ -589,7 +588,7 @@ Um único `.env`, em `projeto_agentes/`, serve ao projeto inteiro: os agentes, o
 | `PRISMA_PRECO_ENTRADA_1M`, `PRISMA_PRECO_SAIDA_1M` | preço do modelo do Gemini em US$ por 1 milhão de tokens, para o custo no `orquestrador custos` | vazios (mostra só tokens) |
 | `PRISMA_DIR` | pasta de dados (token, banco, índice, logs) | `~/.prisma` |
 | `PORTA_ESPECIALISTA`, `PORTA_INDICADORES`, `PORTA_CONSULTAS`, `PORTA_APP` | portas | `8002`, `8004`, `8006`, `8010` |
-| `PRISMA_APP_DIR`, `PRISMA_SQL_DIR`, `PRISMA_APP_AGENT_SRC` | pastas do PrismaAPP, do agente-sql e do código do assistente | `../PrismaAPP`, `../agente-sql`, `../PrismaAPP/agent/src` |
+| `PRISMA_APP_DIR`, `PRISMA_SQL_DIR`, `PRISMA_APP_AGENT_SRC` | pastas do PrismaAPP, do agente-sql e do código do assistente | `../PrismaAPP`, `agente_sql`, `../PrismaAPP/agent/src` |
 | `PRISMA_TIMEOUT_AGENTE_S` | tempo máximo que o orquestrador espera cada agente | `120` |
 | `PRISMA_MODELO_LLM` | modelo do Gemini só para o Prisma (tem prioridade sobre `GEMINI_MODEL`) | vazio |
 | `PRISMA_ENV_FILE` | usar outro arquivo `.env` no lugar de `projeto_agentes/.env` | `projeto_agentes/.env` |
@@ -621,7 +620,7 @@ Em `~/.prisma`: `chaves.json` (token dos serviços), `app/prisma.db` (dados da P
 | Banco da Pluggy aberto somente leitura (`mode=ro` e `query_only`) | Especialista, Consultas, agente-sql |
 | Consultas: filtro de manipulação, SQL validado (um `SELECT`, só a view), 200 linhas e 3 s | `consultas/motor.py` + `PrismaAPP/agent` |
 | Consultas: todo valor em R$ da resposta precisa existir no resultado | `consultas/motor.py` |
-| agente-sql: SQL conferido pelo SQLite (só as fontes permitidas), 5 s, 200 linhas e 1 correção | `../agente-sql/guardas.py` |
+| agente-sql: SQL conferido pelo SQLite (só as fontes permitidas), 5 s, 200 linhas e 1 correção | `agente_sql/guardas.py` |
 | Orquestrador: filtro de manipulação e bloqueio do que não for finanças; a mensagem de fora do escopo indica o CVV (188) | `orquestrador/guardas.py` + classificador |
 | Orquestrador (guardião único): todo R$ e % de cada resposta precisa estar nas evidências do agente | `orquestrador/guardas.py` |
 | Banco Central: só códigos de série saem; cache de 12 h com aviso de dado antigo | `indicadores/bcb.py` |
@@ -639,13 +638,13 @@ Detalhes em [`../docs/mlops.md`](../docs/mlops.md). Em resumo:
 |---|---|---|
 | Roteamento do orquestrador | `./prisma.sh orquestrador avaliar` | escopo, agentes e uso dos dados em 24 casos (`orquestrador/casos_roteamento.jsonl`); usa o Gemini |
 | Busca do Especialista | `./prisma.sh especialista avaliar` | acerto, MRR e nota mínima sugerida em 22 perguntas |
-| SQL do agente-sql | `cd ../agente-sql && python avaliar.py --hoje 2026-11-25` | fatos esperados em 44 casos, com gabarito por SQL |
+| SQL do agente-sql | `cd projeto_agentes/agente_sql && ../.venv/bin/python avaliar.py --hoje 2026-11-25` | fatos esperados em 44 casos, com gabarito por SQL |
 | Latência, tokens e custo | `./prisma.sh orquestrador custos [--dias 7] [--json]` | p50/p95 por etapa, chamadas ao Gemini por componente, versões dos prompts, guardião e custo (com `PRISMA_PRECO_*` no `.env`) |
 | Integração contínua | automático, a cada push (`.github/workflows/testes.yml`) | pyflakes, shellcheck, diagramas em dia e todos os testes |
 
 A telemetria (`comum/telemetria.py`, em `~/.prisma/logs/telemetria.jsonl`) **nunca guarda a pergunta, a resposta ou dados financeiros**: só tempos, tokens, rota, destinos, guardião e o hash do prompt. Desligue com `PRISMA_TELEMETRIA=0`.
 
-**Arize AX (opcional).** Obtenha `ARIZE_API_KEY` e `ARIZE_SPACE_ID` na configuração do seu Space em [app.arize.com](https://app.arize.com), configure-os no `.env` e habilite `PRISMA_ARIZE=1`. O SDK usa o coletor OTLP oficial do AX; não configure `app.arize.com` como endpoint de telemetria. Traces operacionais não incluem conteúdo. O comando `./prisma.sh orquestrador avaliar-ponta-a-ponta` envia ao AX um Dataset, um Experiment e as avaliações por exemplo, usando somente casos e bancos sintéticos; `--banco-mock` amplia o conjunto a 25 casos e deve ser usado apenas com um banco inteiramente sintético. Em **Datasets & Experiments**, compare execuções e consulte os exemplos, avaliações e traces da tarefa. Os processos MCP dos agentes têm traces independentes, não automaticamente correlacionados ao Experiment. `--sem-juiz` omite as seis avaliações semânticas com Gemini. Não habilite `PRISMA_ARIZE_CONTEUDO=1` em interações com dados reais. Veja [`docs/context.md`](docs/context.md) e [`../docs/mlops.md`](../docs/mlops.md).
+**Arize AX (opcional).** Obtenha `ARIZE_API_KEY` e `ARIZE_SPACE_ID` na configuração do seu Space em [app.arize.com](https://app.arize.com), configure-os no `.env` e habilite `PRISMA_ARIZE=1`. O SDK usa o coletor OTLP oficial do AX; não configure `app.arize.com` como endpoint de telemetria. Traces operacionais não incluem conteúdo. O comando `./prisma.sh orquestrador avaliar-ponta-a-ponta` envia ao AX um Dataset, um Experiment e as avaliações por exemplo, usando somente casos e bancos sintéticos; `--banco-mock` amplia o conjunto a 25 casos e deve ser usado apenas com um banco inteiramente sintético. Em **Datasets & Experiments**, compare execuções e consulte os exemplos, avaliações e traces da tarefa. Os processos MCP dos agentes têm traces independentes, não automaticamente correlacionados ao Experiment. `--sem-juiz` omite as seis avaliações semânticas com Gemini. Não habilite `PRISMA_ARIZE_CONTEUDO=1` em interações com dados reais. Veja [`docs/context.md`](../docs/context.md) e [`../docs/mlops.md`](../docs/mlops.md).
 
 O arquivo `~/.prisma/logs/prompts.jsonl` é separado: quando `PRISMA_LOG_PROMPTS` está ativo, o Especialista pode gravar pergunta, resposta e dados incluídos no prompt. Desative-o para evitar esse registro local (`PRISMA_LOG_PROMPTS=0`); isso não desativa o tracing Arize, controlado separadamente por `PRISMA_ARIZE`.
 
@@ -657,15 +656,18 @@ O arquivo `~/.prisma/logs/prompts.jsonl` é separado: quando `PRISMA_LOG_PROMPTS
 ./prisma.sh testes
 ```
 
-Rodam sem internet, com índice e bancos descartáveis, embeddings falsos e um Gemini falso (53 testes; também no CI do GitHub). Cobrem o orquestrador (barreiras, roteamento, guardião, histórico e falhas de agente), a telemetria e a avaliação do roteamento, os dados fictícios, a manutenção da RAG, a busca por palavras, a avaliação da busca, o resumo do mês e a análise de onde economizar no banco da Pluggy, o Agente de Indicadores (com a API do Banco Central simulada), o Agente de Consultas (com o código do PrismaAPP) e a compatibilidade com o agente-sql. Os testes do próprio agente-sql ficam em `../agente-sql` (`python -m pytest`).
+Rodam sem internet, com índice e bancos descartáveis, embeddings falsos e um Gemini falso (53 testes; também no CI do GitHub). Cobrem o orquestrador (barreiras, roteamento, guardião, histórico e falhas de agente), a telemetria e a avaliação do roteamento, os dados fictícios, a manutenção da RAG, a busca por palavras, a avaliação da busca, o resumo do mês e a análise de onde economizar no banco da Pluggy, o Agente de Indicadores (com a API do Banco Central simulada), o Agente de Consultas (com o código do PrismaAPP) e a compatibilidade com o agente-sql. Os testes do próprio agente-sql ficam em `tests/agente_sql/` e rodam juntos.
 
 ## Estrutura do repositório
 
 ```
 Prisma/
-├── projeto_agentes/   # este projeto: os agentes, o prisma.sh e o .env único
+├── projeto_agentes/   # este projeto: os agentes, o agente_sql e o .env único
 ├── PrismaAPP/         # app Android (app/) e servidor do assistente text-to-SQL (agent/)
-└── agente-sql/        # download da Pluggy (gerar_banco.py) e agente SQL simples
+├── docs/              # entregáveis, diagramas e contexto técnico
+├── .vscode/           # execução, depuração e MCP no VS Code
+├── prisma.sh          # sobe, para e monitora os agentes; pluggy, app, sql (Linux/WSL)
+└── prisma.ps1         # o mesmo, para Windows (PowerShell)
 ```
 
 ```
@@ -674,15 +676,12 @@ projeto_agentes/
 ├── especialista/          # RAG (rag.py), análise dos dados (dados.py, formato.py), prompt (agente.py), registro, MCP
 ├── indicadores/           # API do Banco Central com cache, simulação e MCP
 ├── consultas/             # text-to-SQL do PrismaAPP sobre o banco da Pluggy, com MCP
+├── agente_sql/            # download da Pluggy (gerar_banco.py), agente SQL simples, MCP, métricas e benchmark
 ├── comum/                 # .env, token, telemetria, cliente MCP e servidor HTTP com token
 ├── demo/                  # dados fictícios da "Ana" (./prisma.sh demo)
 ├── base_conhecimento/     # 37 materiais em JSONL + fontes.json + atualizações da equipe
-├── docs/                  # diagramas, contexto do projeto e métricas
-├── perguntas_respostas_prisma(in).csv   # benchmark do agente-sql (agente-sql/avaliar.py)
-├── tests/
-├── .vscode/               # execução, depuração e MCP no VS Code
-├── prisma.sh              # sobe, para e monitora os agentes; pluggy, app, sql (Linux/WSL)
-├── prisma.ps1             # o mesmo, para Windows (PowerShell)
+├── perguntas_respostas_prisma(in).csv   # benchmark do agente-sql (agente_sql/avaliar.py)
+├── tests/                 # tests/agente_sql/: testes do agente-sql
 ├── .env.example           # modelo do .env único
 └── requirements.txt
 ```

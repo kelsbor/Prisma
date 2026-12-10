@@ -26,7 +26,8 @@
 # Cada agente sobe como serviço HTTP em 127.0.0.1, com o token de ~/.prisma/chaves.json.
 # O Especialista usa o Agente de Indicadores que está no ar (INDICADORES_URL).
 set -euo pipefail
-cd "$(dirname "$0")"
+ESTE="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"   # este script (a ajuda é lida dele)
+cd "$(dirname "$0")/projeto_agentes"     # o resto roda de projeto_agentes/, onde ficam a .venv e o .env
 
 PORTA_ESPECIALISTA="${PORTA_ESPECIALISTA:-8002}"
 PORTA_INDICADORES="${PORTA_INDICADORES:-8004}"
@@ -34,7 +35,7 @@ PORTA_CONSULTAS="${PORTA_CONSULTAS:-8006}"
 AGENTES=(indicadores especialista consultas)
 RUN=".run"                      # pids e logs (fora do Git)
 APP_DIR="${PRISMA_APP_DIR:-../PrismaAPP}"   # o app Android e o servidor do assistente dele
-SQL_DIR="${PRISMA_SQL_DIR:-../agente-sql}"  # agente-sql da equipe: download da Pluggy e text-to-SQL simples
+SQL_DIR="${PRISMA_SQL_DIR:-agente_sql}"     # agente-sql da equipe: download da Pluggy e text-to-SQL simples
 PY=".venv/bin/python"
 export PYTHONPATH="$PWD"
 export INDICADORES_URL="http://127.0.0.1:${PORTA_INDICADORES}"
@@ -70,7 +71,7 @@ conferir_projeto() {
   [[ -f requirements.txt ]] || falta+=("requirements.txt")
   if (( ${#falta[@]} )); then
     vermelho "Esta pasta ($PWD) não parece ser a raiz do projeto Prisma. Faltando: ${falta[*]}"
-    vermelho "Coloque o prisma.sh na pasta que tem especialista/, indicadores/ e consultas/."
+    vermelho "O prisma.sh precisa ficar na raiz do repositório, ao lado de projeto_agentes/."
     exit 1
   fi
 }
@@ -416,6 +417,6 @@ case "${1:-iniciar}" in
     saudavel indicadores || unset INDICADORES_URL       # sem os serviços no ar, o orquestrador abre os agentes por stdio
     saudavel especialista && export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
     shift; "$PY" -m orquestrador "$@" ;;
-  ajuda|help|-h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *)         sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  ajuda|help|-h|--help) sed -n '2,25p' "$ESTE" | sed 's/^# \{0,1\}//' ;;
+  *)         sed -n '2,25p' "$ESTE" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
