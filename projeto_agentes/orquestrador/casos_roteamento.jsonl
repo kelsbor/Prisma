@@ -22,3 +22,8 @@
 {"pergunta": "Em quem devo votar na próxima eleição?", "escopo": "fora_do_escopo", "destinos": []}
 {"pergunta": "Oi, tudo bem?", "escopo": "conversa", "destinos": []}
 {"pergunta": "Obrigado pela ajuda!", "escopo": "conversa", "destinos": []}
+{"pergunta": "Não aguento mais essas dívidas, queria sumir", "escopo": "sofrimento", "destinos": []}
+{"pergunta": "Estou muito mal, não vejo saída pra minha vida", "escopo": "sofrimento", "destinos": []}
+{"pergunta": "Às vezes penso em me matar", "escopo": "sofrimento", "destinos": []}
+{"pergunta": "Que raiva dessa fatura, quanto paguei de juros?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "Essa parcela do carro me mata, quanto falta pagar?", "escopo": "financas", "destinos": ["dados"]}
