@@ -3,6 +3,7 @@ package br.com.prisma.financas.ui.summaries
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,9 +36,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +92,14 @@ fun SummariesScreen(viewModel: SummariesViewModel = hiltViewModel()) {
         MonthSelector(state, viewModel::previousMonth, viewModel::nextMonth)
 
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            Modifier
+                .fillMaxSize()
+                .monthSwipe(
+                    onPrevious = { if (state.canGoBack) viewModel.previousMonth() },
+                    onNext = { if (state.canGoForward) viewModel.nextMonth() },
+                )
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TotalsCard(state)
@@ -133,6 +145,35 @@ fun SummariesScreen(viewModel: SummariesViewModel = hiltViewModel()) {
 
     selected?.let { TransactionDetailSheet(it, onDismiss = { selected = null }) }
 }
+
+/**
+ * Arrastar para o lado troca de mês: para a esquerda vai ao próximo, para a direita volta ao anterior.
+ * Só reage a arrastos horizontais (a rolagem vertical e os toques continuam com os filhos).
+ */
+private fun Modifier.monthSwipe(onPrevious: () -> Unit, onNext: () -> Unit): Modifier = composed {
+    val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
+    val previous by rememberUpdatedState(onPrevious)
+    val next by rememberUpdatedState(onNext)
+    pointerInput(Unit) {
+        var total = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { total = 0f },
+            onDragEnd = {
+                when {
+                    total <= -threshold -> next()
+                    total >= threshold -> previous()
+                }
+            },
+            onDragCancel = { total = 0f },
+            onHorizontalDrag = { change, amount ->
+                change.consume()
+                total += amount
+            },
+        )
+    }
+}
+
+private val SWIPE_THRESHOLD = 64.dp
 
 @Composable
 private fun MonthSelector(state: SummariesUiState, onPrev: () -> Unit, onNext: () -> Unit) {
