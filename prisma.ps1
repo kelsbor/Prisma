@@ -22,7 +22,7 @@ Faz o mesmo que o prisma.sh do Linux.
   .\prisma.ps1 orquestrador chat                 conversa com todos os agentes (só finanças)
   .\prisma.ps1 orquestrador avaliar              mede o roteamento do orquestrador (usa o Gemini)
   .\prisma.ps1 orquestrador custos [--dias 7]    latência, tokens e custo do Gemini (telemetria)
-  .\prisma.ps1 llmops portao|resumo|grafico|rodar  portão de qualidade, histórico e gráfico de métricas
+  .\prisma.ps1 llmops portao|comparar|grafico|rodar portão de qualidade, histórico e gráfico de métricas
 
 Se o PowerShell bloquear scripts: powershell -ExecutionPolicy Bypass -File .\prisma.ps1 iniciar
 #>

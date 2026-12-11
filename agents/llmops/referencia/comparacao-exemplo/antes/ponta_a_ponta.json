@@ -1,0 +1,10 @@
+{
+  "acuracia_rota": 0.89,
+  "acuracia_destinos": 0.889,
+  "sucesso_agentes": 1,
+  "cobertura_fatos": 0.846,
+  "cobertura_termos_fontes": 0.9,
+  "numeric_grounding_rate": 1,
+  "latencia_p95_ms": 33900,
+  "_comentario": "EXEMPLO FICTÍCIO"
+}

@@ -28,7 +28,8 @@ Estado em **2026-12-11**. Os números da seção 3 são medições registradas p
 | Portão | `llmops/gate.py`, `limiares.json`, `baseline.json` | métrica ausente **reprova**; regressão contra o baseline reprova; falha externa vira **inconclusivo** (aviso); tipos `roteamento`, `ponta_a_ponta`, `rag` |
 | Histórico | `llmops/historico.py` | um JSON só com métricas numéricas por execução, em `~/.prisma/llmops/historico/` |
 | Gráfico e tabela | `llmops/grafico.py` (opção `--aviso` para marca d'água), `llmops/referencia/` | PNG com matplotlib (limiares tracejados, X vermelho = falhou, quadrado cinza = inconclusivo) e tabela Markdown |
-| Comandos | `llmops/cli.py` · `python -m llmops` · `prisma llmops ...` | `gate`, `portao`, `rodar` (`--rag`, `--sql`, `--com-juiz`), `grafico`, `resumo` |
+| Comandos | `llmops/cli.py` · `python -m llmops` · `prisma llmops ...` | `gate`, `portao`, `rodar` (`--rag`, `--sql`, `--com-juiz`), `comparar`, `grafico`, `resumo` |
+| Antes x depois | `llmops/comparar.py`, `llmops/tipos.py`, `llmops/referencia/comparacao-exemplo/` | mediana de repetições, veredito por métrica, gráfico de barras e tabela; ver a seção 6 |
 | `--saida` | `orquestrador avaliar`, `orquestrador avaliar-ponta-a-ponta`, `especialista avaliar`, `agente_sql/avaliar.py` | grava o resultado em JSON limpo, sem ruído de log |
 | CI | `.github/workflows/llmops.yml` | jobs `offline`, `avaliacao-llm`, `historico` e `llmops-portao` |
 | Lint | `.github/workflows/testes.yml` | `llmops` está na lista do `pyflakes` |
@@ -36,7 +37,7 @@ Estado em **2026-12-11**. Os números da seção 3 são medições registradas p
 | Nível 1 | `llmops/test_seguranca.py` | barreira, risco e guardião direto, sem Gemini |
 | Nível 1b | `llmops/test_nivel_1b.py` | o grafo real do orquestrador com classificador, redator e agentes falsos, sobre os mesmos casos |
 | Testes do runner | `llmops/test_rodar_e_saida.py` | `rodar` com subprocesso falso, arquivo antigo não mascara falha, `--saida` nos 4 benchmarks, `hoje` fixo |
-| Testes | `llmops/test_*.py` | 60 testes offline |
+| Testes | `llmops/test_*.py` | 73 testes offline |
 | `hoje` fixo | `orquestrador/avaliacao_ponta_a_ponta.py` (`HOJE_ANA`) | o ponta a ponta usa 2026-12-05 em vez da data do dia |
 | Tipo `sql` | `limiares.json`, `baseline.json`, `agente_sql/avaliar.py --saida` | `acerto_fatos` mínimo 0,75; falha de execução é inconclusiva |
 
@@ -219,7 +220,48 @@ No exemplo:
 - As respostas do Gemini variam entre execuções (o modelo ignora a temperatura), então pequenas oscilações são normais.
 - As medições de referência são de modos e datas diferentes, e algumas métricas (como a latência por benchmark) não foram registradas na época.
 
-## 6. Progresso
+## 6. Comparar o antes e o depois de uma melhoria
+
+Para saber se uma mudança (prompt, modelo, base de conhecimento, código de um agente) **melhorou ou piorou** as respostas, o LLMOps roda os mesmos benchmarks nos dois lados e compara métrica a métrica.
+
+### Rodando no seu computador
+
+```powershell
+# antes = main, depois = esta pasta (inclusive alterações ainda não commitadas); 3 repetições de cada lado
+..\prisma.ps1 llmops comparar --antes main --repeticoes 3
+
+# duas refs quaisquer (branch, tag ou SHA)
+..\prisma.ps1 llmops comparar --antes main --depois minha-branch --repeticoes 3 --sql
+
+# comparar resultados que você já tem (sem rodar nada)
+..\prisma.ps1 llmops comparar --resultados-antes resultados\antes --resultados-depois resultados\depois
+```
+
+Usa o Gemini real e a Ana (dados fictícios), com a chave do seu `.env`. O lado `main` é aberto num `git worktree` temporário, sem mexer na sua pasta de trabalho. Se a ref do "antes" for antiga e não conhecer o `--saida`, o runner refaz a medição pela saída `--json`. Os arquivos saem em `~/.prisma/llmops/comparacao/` (ou em `--saida`): `comparacao.png`, `comparacao.md` e `comparacao.json`. Com `--falhar-se-piorar`, o comando sai com código 1 se alguma métrica piorar.
+
+**Por que repetir:** o Gemini varia entre execuções e os benchmarks são pequenos, então uma execução só engana. Com `--repeticoes 3` cada lado vale pela **mediana** das medições.
+
+### Rodando no GitHub Actions
+
+- **Sempre, sem segredo:** o job `offline` do `llmops.yml` gera um gráfico de comparação de exemplo (dados fictícios) e o publica como artefato `llmops-comparacao-exemplo`. Isso prova que o matplotlib e o gerador funcionam no CI.
+- **Com Gemini real, manual:** em Actions → llmops → *Run workflow*, preencha `base` (ex.: `main`) e `repeticoes`. O job `comparacao` mede a `base` e o commit selecionado, publica a tabela no resumo do job e o gráfico no artefato `llmops-comparacao` (30 dias). Precisa do secret `GOOGLE_API_KEY`. Nunca roda em PR nem em fork.
+
+### Como ler o gráfico de comparação
+
+![Exemplo de comparação antes x depois (dados fictícios)](referencia/grafico-comparacao-exemplo.png)
+
+*`llmops/referencia/grafico-comparacao-exemplo.png`: valores **fictícios**, só para ilustrar. Os JSON de origem estão em `llmops/referencia/comparacao-exemplo/`.*
+
+- Cada grupo de barras é uma métrica: a barra **cinza** é o **antes** e a barra colorida é o **depois**. Taxas (0 a 1) à esquerda e latência em segundos à direita, um par de painéis por benchmark.
+- A **cor do "depois"** é o veredito: **verde** melhorou, **vermelho** piorou, **azul** ficou igual. O número sobre as barras é a variação (depois menos antes).
+- O **tracejado preto** é o limiar do portão. Uma barra do "depois" abaixo dele (nas taxas) ou acima dele (na latência) reprovaria no portão.
+- Para taxas, "igual" é uma variação menor que 0,02. Para latência, menor que 10%. Latência menor é melhor.
+
+**No exemplo:** o roteamento melhorou em tudo e ficou mais rápido; no ponta a ponta, `acuracia_destinos` e `cobertura_termos_fontes` subiram, mas `cobertura_fatos` caiu de 0,846 para 0,80 (encostou no limiar) e a latência piorou. Moral: uma mudança pode melhorar uma coisa e piorar outra, e o gráfico mostra o preço de cada troca.
+
+**Cuidados:** poucas diferenças (um ou dois casos) são ruído, não efeito. Confie mais em melhorias que aparecem em várias métricas e em mais de uma repetição. Mudança de prompt, modelo ou base só deve entrar se nenhuma métrica importante ficar vermelha.
+
+## 7. Progresso
 
 - [x] Telemetria sem conteúdo e resumo de custos
 - [x] Benchmarks de roteamento, ponta a ponta, RAG e SQL
@@ -231,6 +273,7 @@ No exemplo:
 - [x] Tipo `sql` no portão e `hoje` fixo na Ana
 - [x] Casos de segurança (nível 1) e grafo real com falsos (nível 1b)
 - [x] Subcomando `llmops` em `prisma.sh` e `prisma.ps1`
+- [x] Comparação antes x depois (`llmops comparar`) com gráfico de barras, local e no Actions (manual)
 - [ ] Primeira execução real do workflow e calibração de limiares e baseline (3 execuções com Gemini)
 - [ ] Secret `GOOGLE_API_KEY` dedicado e custo estimado no resumo do job
 - [ ] Cenários com gabarito por SQL e oráculo do BCB
