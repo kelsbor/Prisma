@@ -21,6 +21,7 @@ def _falso(escreve: dict[str, dict]):
         for chave, dado in escreve.items():
             if chave in " ".join(comando):
                 saida.write_text(json.dumps(dado), encoding="utf-8")
+        return subprocess.CompletedProcess(comando, 0, "", "")
     return run, chamadas
 
 
@@ -68,3 +69,29 @@ def test_ponta_a_ponta_usa_data_fixa_da_ana():
     from datetime import date
     from orquestrador import avaliacao_ponta_a_ponta
     assert avaliacao_ponta_a_ponta.HOJE_ANA == date(2026, 12, 5)
+
+
+def test_checkout_antigo_sem_saida_usa_o_json_da_saida_padrao(monkeypatch, tmp_path):
+    """Uma ref antiga (ex.: main antes do --saida) não conhece a opção: o runner refaz com --json."""
+    chamadas = []
+
+    def run(comando, **kw):
+        chamadas.append(comando)
+        if "--saida" in comando:
+            return subprocess.CompletedProcess(comando, 2, "", "unrecognized arguments: --saida")
+        return subprocess.CompletedProcess(comando, 0, 'ruído de log\n{"acerto_total": 0.9}\nmais ruído', "")
+
+    monkeypatch.setattr(cli.subprocess, "run", run)
+    saida = tmp_path / "roteamento.json"
+    assert cli._rodar_python(["-m", "orquestrador", "avaliar", "--json"], saida) is True
+    assert json.loads(saida.read_text(encoding="utf-8")) == {"acerto_total": 0.9}
+    assert len(chamadas) == 2 and "--saida" not in chamadas[1]
+
+
+def test_saida_padrao_sem_json_nao_cria_arquivo(monkeypatch, tmp_path):
+    def run(comando, **kw):
+        return subprocess.CompletedProcess(comando, 2 if "--saida" in comando else 0, "só texto", "")
+
+    monkeypatch.setattr(cli.subprocess, "run", run)
+    assert cli._rodar_python(["-m", "x"], tmp_path / "r.json") is False
+    assert cli._json_do_texto("{ nao json }") is None and cli._json_do_texto("") is None
