@@ -14,6 +14,7 @@ Faz o mesmo que o prisma.sh do Linux.
   .\prisma.ps1 testes       roda os testes
   .\prisma.ps1 sql "pergunta"                   agente-sql (inclui saldo, fatura e limite)
   .\prisma.ps1 app [parar]  assistente do PrismaAPP (porta 8010), com o mesmo .env
+  .\prisma.ps1 web          compila e serve a interface Web local (porta 8011)
   .\prisma.ps1 ponte        chat do PrismaAPP falando com o orquestrador (porta 8012)
   .\prisma.ps1 especialista perguntar "pergunta" [--com-dados]
   .\prisma.ps1 consultas perguntar "pergunta"
@@ -31,12 +32,13 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Raiz = Join-Path $PSScriptRoot "projeto_agentes"   # o resto roda de projeto_agentes/, onde ficam a .venv e o .env
+$Raiz = Join-Path $PSScriptRoot "agents"   # o resto roda de agents/, onde ficam a .venv e o .env
 Set-Location -LiteralPath $Raiz
 $NoWindows = ($env:OS -eq "Windows_NT")
 if ($NoWindows) { $Py = Join-Path $Raiz ".venv\Scripts\python.exe" } else { $Py = Join-Path $Raiz ".venv/bin/python" }
 $Run = Join-Path $Raiz ".run"
-$PastaApp = Join-Path (Split-Path $Raiz -Parent) "PrismaAPP"
+$PastaApp = Join-Path (Split-Path $Raiz -Parent) "mobile-app"
+$PastaWeb = Join-Path (Split-Path $Raiz -Parent) "web-app"
 $PastaSql = Join-Path $Raiz "agente_sql"
 $Agentes = [ordered]@{ indicadores = 8004; especialista = 8002; consultas = 8006 }   # Indicadores antes do Especialista
 $PortaApp = 8010
@@ -334,9 +336,31 @@ switch ($Comando) {
         foreach ($n in $nomes) { Write-Host "== $n"; $l = Join-Path $Run "$n.log"; if (Test-Path $l) { Get-Content $l -Tail 20 } }
     }
     "pluggy"    { Preparar; & $Py (Join-Path $PastaSql "gerar_banco.py") }
+    "web" {
+        Preparar
+        if (-not (Test-Path (Join-Path $PastaWeb "node_modules\vite\bin\vite.js"))) {
+            Vermelho "Instale as dependências da interface com: npm --prefix `"$PastaWeb`" ci"
+            break
+        }
+        npm --prefix "$PastaWeb" run build
+        if ($LASTEXITCODE -ne 0) { break }
+        if (Saudavel "indicadores") { $env:INDICADORES_URL = "http://127.0.0.1:$($Agentes['indicadores'])" }
+        else { Remove-Item Env:INDICADORES_URL -ErrorAction SilentlyContinue }
+        if (Saudavel "especialista") { $env:ESPECIALISTA_URL = "http://127.0.0.1:$($Agentes['especialista'])" }
+        else { Remove-Item Env:ESPECIALISTA_URL -ErrorAction SilentlyContinue }
+        & $Py -m web
+    }
     "demo"      { Preparar; & $Py -m demo }
     "indexar"   { Preparar; & $Py -m especialista indexar }
-    "testes"    { Preparar; $env:INDICADORES_URL = ""; & $Py -m pytest }
+    "testes"    {
+        Preparar
+        $env:INDICADORES_URL = ""
+        & $Py -m pytest
+        if ($LASTEXITCODE -eq 0) {
+            $env:PYTHONPATH = $Raiz
+            & $Py -m pytest -q (Join-Path $PastaWeb "tests")
+        }
+    }
     "sql"       { Preparar; Sql ($Resto -join " ") }
     "app"       { Preparar; if ($Resto.Count -gt 0) { App $Resto[0] } else { App "" } }
     "ponte"     { Preparar; Ponte }

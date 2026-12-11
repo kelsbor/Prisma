@@ -20,6 +20,7 @@
 #   ./prisma.sh orquestrador avaliar-ponta-a-ponta --banco-mock amplia o conjunto para 25 casos
 #   ./prisma.sh orquestrador custos [--dias 7]     latência, tokens e custo do Gemini (telemetria)
 #   ./prisma.sh app [parar] assistente do PrismaAPP (porta 8010), com o mesmo .env
+#   ./prisma.sh web        compila e serve a interface Web local (porta 8011)
 #   ./prisma.sh ponte       chat do PrismaAPP falando com o orquestrador (porta 8012)
 #   ./prisma.sh testes      roda os testes
 #   ./prisma.sh liberar     derruba agentes do Prisma que ocupam as portas (ex.: de outra pasta)
@@ -28,14 +29,15 @@
 # O Especialista usa o Agente de Indicadores que está no ar (INDICADORES_URL).
 set -euo pipefail
 ESTE="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"   # este script (a ajuda é lida dele)
-cd "$(dirname "$0")/projeto_agentes"     # o resto roda de projeto_agentes/, onde ficam a .venv e o .env
+cd "$(dirname "$0")/agents"     # o resto roda em agents/, onde ficam a .venv e o .env
 
 PORTA_ESPECIALISTA="${PORTA_ESPECIALISTA:-8002}"
 PORTA_INDICADORES="${PORTA_INDICADORES:-8004}"
 PORTA_CONSULTAS="${PORTA_CONSULTAS:-8006}"
 AGENTES=(indicadores especialista consultas)
 RUN=".run"                      # pids e logs (fora do Git)
-APP_DIR="${PRISMA_APP_DIR:-../PrismaAPP}"   # o app Android e o servidor do assistente dele
+APP_DIR="${PRISMA_APP_DIR:-../mobile-app}" # o app Android e o servidor do assistente dele
+WEB_DIR="${PRISMA_WEB_DIR:-../web-app}"
 SQL_DIR="${PRISMA_SQL_DIR:-agente_sql}"     # agente-sql da equipe: download da Pluggy e text-to-SQL simples
 PY=".venv/bin/python"
 export PYTHONPATH="$PWD"
@@ -72,7 +74,7 @@ conferir_projeto() {
   [[ -f requirements.txt ]] || falta+=("requirements.txt")
   if (( ${#falta[@]} )); then
     vermelho "Esta pasta ($PWD) não parece ser a raiz do projeto Prisma. Faltando: ${falta[*]}"
-    vermelho "O prisma.sh precisa ficar na raiz do repositório, ao lado de projeto_agentes/."
+    vermelho "O prisma.sh precisa ficar na raiz do repositório, ao lado de agents/."
     exit 1
   fi
 }
@@ -402,7 +404,7 @@ case "${1:-iniciar}" in
   status)    status ;;
   logs)      logs "${2:-}" ;;
   indexar)   preparar; "$PY" -m especialista indexar ;;
-  testes)    preparar; INDICADORES_URL="" "$PY" -m pytest ;;
+  testes)    preparar; INDICADORES_URL="" "$PY" -m pytest && INDICADORES_URL="" "$PY" -m pytest -q ../web-app/tests ;;
   app)       preparar; app_servidor "${2:-}" ;;
   ponte)
     preparar >/dev/null
@@ -417,12 +419,33 @@ case "${1:-iniciar}" in
     echo "No local.properties do app: assistant.mode=agentes, assistant.url=http\://127.0.0.1\:8012/ e assistant.token=<APP_TOKENS do .env>"
     "$PY" -m ponte_app --port 8012 ;;
   pluggy)    preparar; agente_sql_pluggy ;;
+  web)
+    preparar >/dev/null
+    [[ -x "$WEB_DIR/node_modules/.bin/vite" ]] || {
+      vermelho "Instale as dependências da interface com: npm --prefix \"$WEB_DIR\" ci"; exit 1;
+    }
+    npm --prefix "$WEB_DIR" run build || exit 1
+    if saudavel indicadores; then
+      export INDICADORES_URL="http://127.0.0.1:${PORTA_INDICADORES}"
+    else
+      unset INDICADORES_URL
+    fi
+    if saudavel especialista; then
+      export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
+    else
+      unset ESPECIALISTA_URL
+    fi
+    PRISMA_ENV_FILE="$PWD/.env" "$PY" -m web ;;
   demo)      preparar; "$PY" -m demo ;;
   sql)       preparar; agente_sql_perguntar "${2:-}" ;;
   env)       preparar >/dev/null; mostrar_env ;;
   especialista|indicadores|consultas)
     preparar >/dev/null
-    saudavel indicadores || unset INDICADORES_URL       # sem o serviço no ar, o Especialista abre o Indicadores por stdio
+    if saudavel indicadores; then
+      export INDICADORES_URL="http://127.0.0.1:${PORTA_INDICADORES}"
+    else
+      unset INDICADORES_URL                       # sem o serviço no ar, o Especialista abre o Indicadores por stdio
+    fi
     agente="$1"; shift
     "$PY" -m "$agente" "$@" ;;
   orquestrador)

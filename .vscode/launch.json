@@ -13,9 +13,9 @@
       "name": "Especialista: indexar base",
       "type": "debugpy",
       "request": "launch",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -28,9 +28,9 @@
       "name": "Especialista: status da base",
       "type": "debugpy",
       "request": "launch",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -43,9 +43,9 @@
       "name": "Especialista: buscar na base",
       "type": "debugpy",
       "request": "launch",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -59,9 +59,9 @@
       "name": "Especialista: perguntar com os meus dados",
       "type": "debugpy",
       "request": "launch",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -76,9 +76,9 @@
       "name": "Especialista: resumo do mês (Pluggy)",
       "type": "debugpy",
       "request": "launch",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -92,9 +92,9 @@
       "type": "debugpy",
       "request": "launch",
       "module": "indicadores",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -107,9 +107,9 @@
       "type": "debugpy",
       "request": "launch",
       "module": "indicadores",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -127,9 +127,9 @@
       "name": "Consultas: perguntar",
       "type": "debugpy",
       "request": "launch",
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": true,
@@ -147,9 +147,9 @@
       "args": [
         "-v"
       ],
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       },
       "console": "integratedTerminal",
       "justMyCode": false

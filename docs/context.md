@@ -4,7 +4,7 @@ Este documento é um ponto de partida para futuras implementações e deve ser a
 
 ## Objetivo e estado
 
-O Prisma é um MVP de organização financeira doméstica. Os serviços Python rodam localmente; os dados financeiros vêm do Open Finance/Pluggy e ficam em SQLite. Um orquestrador LangGraph recebe perguntas e coordena agentes MCP. O código do projeto está em `projeto_agentes/`; o agente-sql e o PrismaAPP são componentes irmãos do repositório, integrados por configuração compartilhada.
+O Prisma é um MVP de organização financeira doméstica. Os serviços Python rodam localmente; os dados financeiros vêm do Open Finance/Pluggy e ficam em SQLite. Um orquestrador LangGraph recebe perguntas e coordena agentes MCP. O código do projeto está em `agents/`; o agente-sql e o PrismaAPP são componentes irmãos do repositório, integrados por configuração compartilhada.
 
 Os princípios do projeto são: cálculos e números vêm de código, SQL ou fontes oficiais; o LLM classifica/explica, sem inventar valores; cada resposta financeira deve ser rastreável a evidências; dados e credenciais devem permanecer locais sempre que possível.
 
@@ -13,7 +13,7 @@ Os princípios do projeto são: cálculos e números vêm de código, SQL ou fon
 1. A entrada é normalizada e guardrails determinísticos bloqueiam mensagens vazias, longas ou tentativas óbvias de manipulação.
 2. O classificador Gemini decide se a mensagem é conversa, fora do escopo ou finanças; para finanças, escolhe um ou mais destinos e expande referências ao histórico.
 3. O grafo chama em paralelo os agentes necessários por MCP:
-   - **dados**: agente-sql (`../projeto_agentes/agente_sql`), para transações, saldo, fatura e limites;
+   - **dados**: agente-sql (`../agents/agente_sql`), para transações, saldo, fatura e limites;
    - **conceitos**: Especialista, para educação financeira baseada em RAG e, quando solicitado, no resumo financeiro calculado localmente;
    - **indicadores**: Agente de Indicadores, para taxas/séries do Banco Central e simulações determinísticas.
 4. O guardião do orquestrador compara os valores em reais e percentuais de cada resposta com as evidências devolvidas pelo agente. Valores sem suporte são descartados em favor dos dados/evidências.
@@ -36,7 +36,7 @@ O Agente de Consultas é outro serviço MCP, com geração e validação SQL som
 - `./prisma.sh orquestrador custos`: resumo CLI de volume, p50/p95, rotas, falhas, tokens/custos e guardião.
 - `orquestrador/avaliacao.py`: acurácia de escopo/destinos e `usar_meus_dados` em casos etiquetados.
 - `especialista/avaliacao.py`: recuperação RAG, acerto@1/@k, MRR e notas de relevância.
-- `../projeto_agentes/agente_sql`: benchmark SQL independente e banco de métricas; parte das métricas é incorporada ao resumo CLI local. O CSV legado `perguntas_respostas_prisma(in).csv` cobre respostas do SQL por inclusão de fatos, mas não testa o orquestrador nem mede utilidade.
+- `../agents/agente_sql`: benchmark SQL independente e banco de métricas; parte das métricas é incorporada ao resumo CLI local. O CSV legado `perguntas_respostas_prisma(in).csv` cobre respostas do SQL por inclusão de fatos, mas não testa o orquestrador nem mede utilidade.
 - `orquestrador/avaliacao_ponta_a_ponta.py`: benchmark ponta a ponta com as tarefas do protocolo de testes com usuários e banco sintético temporário. Mede rota, destinos, disponibilidade, cobertura de fatos/fontes e latência; juiz LLM complementar avalia relevância, completude, fundamentação, especificidade, clareza e segurança.
 - Testes locais cobrem roteamento, guardrails, síntese, telemetria, RAG, SQL e cálculo do BCB. O benchmark ponta a ponta não substitui testes com usuários: o juiz LLM é variável e as notas devem ser interpretadas junto às falhas objetivas e à revisão humana.
 
@@ -76,7 +76,7 @@ Pontos de entrada instrumentados: `orquestrador`, `especialista`, `indicadores` 
 
 ## Referências
 
-- [README do projeto](../projeto_agentes/README.md): arquitetura, ferramentas, guardrails, privacidade e comandos.
+- [README do projeto](../agents/README.md): arquitetura, ferramentas, guardrails, privacidade e comandos.
 - [MLOps atual](mlops.md): avaliações, CI e telemetria local.
 - [Arize AX](https://arize.com/docs/ax), [OpenInference](https://arize.com/docs/ax/integrations/python-agent-frameworks/openinference).
 - [Langfuse self-hosting](https://langfuse.com/self-hosting) e [Opik self-host](https://www.comet.com/docs/opik/self-host/overview): alternativas avaliadas.
