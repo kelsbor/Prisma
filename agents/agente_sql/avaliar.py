@@ -234,6 +234,8 @@ def main() -> int:
                         help="envia pergunta, gabarito e resposta ao Gemini para avaliação textual")
     parser.add_argument("--so-gabarito", action="store_true",
                         help="só mostra o gabarito gerado pelo SQL de referência, sem chamar o agente")
+    parser.add_argument("--saida", type=Path,
+                        help="grava o resultado em JSON (acerto_fatos, falhas_do_agente, casos) para o portão do llmops")
     parser.add_argument("--mostrar-respostas", action="store_true", help="mostra a resposta de cada caso que falhou")
     args = parser.parse_args()
 
@@ -245,6 +247,7 @@ def main() -> int:
         return 0
 
     acertos = avaliaveis = falhas = 0
+    resumo_casos = []
     juiz_acertos = juiz_total = 0
     for caso in casos:
         identificador = id_caso(caso["pergunta"])
@@ -264,6 +267,7 @@ def main() -> int:
                 estado += f" JUIZ_{'OK' if aprovado else 'DIVERGE'}"
             except Exception as erro:
                 estado += f" JUIZ_FALHA_{type(erro).__name__}"
+        resumo_casos.append({"id": identificador, "estado": estado})
         linha = f"{estado:16} {identificador}  {caso['pergunta'][:70]}"
         if detalhe:
             linha += f"\n{'':16} {detalhe}"
@@ -276,6 +280,13 @@ def main() -> int:
     if args.juiz_llm:
         print(f"Juiz LLM: {juiz_acertos}/{juiz_total} aprovadas (métrica complementar)")
     print(f"Data de referência: {args.hoje.isoformat()}")
+    if args.saida:
+        medidos = avaliaveis - falhas       # falha de execução (Gemini, rede) não é erro de SQL: fica fora da taxa
+        args.saida.parent.mkdir(parents=True, exist_ok=True)
+        args.saida.write_text(json.dumps({
+            "benchmark": "agente-sql", "data": args.hoje.isoformat(), "casos": len(casos),
+            "casos_avaliados": medidos, "acerto_fatos": round(acertos / medidos, 3) if medidos else None,
+            "falhas_do_agente": falhas, "linhas": resumo_casos}, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if avaliaveis and acertos == avaliaveis else 1
 
 
