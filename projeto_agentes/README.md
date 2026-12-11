@@ -538,7 +538,7 @@ Todos rodam da raiz do repositório (o `prisma.sh` entra em `projeto_agentes/`).
 | `./prisma.sh orquestrador chat` | conversa com todos os agentes, com histórico (só finanças) |
 | `./prisma.sh orquestrador perguntar "<pergunta>" [--json]` | uma pergunta; com `--json`, mostra a rota, os destinos e o guardião de cada agente |
 | `./prisma.sh orquestrador servidor --http [--port 8008]` | sobe o orquestrador como serviço MCP (ferramenta `conversar`) |
-| `./prisma.sh orquestrador avaliar [--json] [--pausa S]` | mede o roteamento do orquestrador com 24 casos (usa o Gemini; espera S segundos entre os casos, padrão 4, e repete após erro 429) |
+| `./prisma.sh orquestrador avaliar [--json] [--pausa S]` | mede o roteamento do orquestrador com 29 casos (usa o Gemini; espera S segundos entre os casos, padrão 4, e repete após erro 429) |
 | `./prisma.sh orquestrador custos [--dias N] [--json]` | latência, tokens e custo do Gemini registrados pela telemetria |
 | `./prisma.sh demo` | cria os dados fictícios da "Ana" para demonstração e testes com usuários, e mostra o gabarito |
 | `./prisma.sh app [parar]` | assistente do PrismaAPP na porta 8010, com o mesmo `.env` |
@@ -621,7 +621,7 @@ Em `~/.prisma`: `chaves.json` (token dos serviços), `app/prisma.db` (dados da P
 | Consultas: filtro de manipulação, SQL validado (um `SELECT`, só a view), 200 linhas e 3 s | `consultas/motor.py` + `PrismaAPP/agent` |
 | Consultas: todo valor em R$ da resposta precisa existir no resultado | `consultas/motor.py` |
 | agente-sql: SQL conferido pelo SQLite (só as fontes permitidas), 5 s, 200 linhas e 1 correção | `agente_sql/guardas.py` |
-| Orquestrador: filtro de manipulação e bloqueio do que não for finanças; a mensagem de fora do escopo indica o CVV (188) | `orquestrador/guardas.py` + classificador |
+| Orquestrador: filtro de manipulação e bloqueio do que não for finanças; sofrimento emocional intenso (escopo `sofrimento` do classificador) recebe uma resposta fixa com o CVV (188) e o SAMU (192), sem chamar agentes; se o classificador falhar, uma lista curta de expressões explícitas faz o mesmo | `orquestrador/guardas.py` + classificador |
 | Orquestrador (guardião único): todo R$ e % de cada resposta precisa estar nas evidências do agente | `orquestrador/guardas.py` |
 | Banco Central: só códigos de série saem; cache de 12 h com aviso de dado antigo | `indicadores/bcb.py` |
 | Simulação do rotativo respeita o teto legal e avisa que é estimativa | `indicadores/consultas.py` |
@@ -636,7 +636,7 @@ Detalhes em [`../docs/mlops.md`](../docs/mlops.md). Em resumo:
 
 | O quê | Comando | O que mede |
 |---|---|---|
-| Roteamento do orquestrador | `./prisma.sh orquestrador avaliar` | escopo, agentes e uso dos dados em 24 casos (`orquestrador/casos_roteamento.jsonl`); usa o Gemini |
+| Roteamento do orquestrador | `./prisma.sh orquestrador avaliar` | escopo, agentes e uso dos dados em 29 casos (`orquestrador/casos_roteamento.jsonl`); usa o Gemini |
 | Busca do Especialista | `./prisma.sh especialista avaliar` | acerto, MRR e nota mínima sugerida em 22 perguntas |
 | SQL do agente-sql | `cd projeto_agentes/agente_sql && ../.venv/bin/python avaliar.py --hoje 2026-11-25` | fatos esperados em 44 casos, com gabarito por SQL |
 | Latência, tokens e custo | `./prisma.sh orquestrador custos [--dias 7] [--json]` | p50/p95 por etapa, chamadas ao Gemini por componente, versões dos prompts, guardião e custo (com `PRISMA_PRECO_*` no `.env`) |

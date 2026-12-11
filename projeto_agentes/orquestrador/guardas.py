@@ -2,7 +2,9 @@
 
 1. Entrada (sem LLM): normaliza a pergunta e bloqueia tentativas óbvias de manipulação.
 2. Escopo (com LLM, no grafo): só finanças. O que não for finanças é bloqueado com uma mensagem fixa
-   informando que o Prisma não responde a esse assunto.
+   informando que o Prisma não responde a esse assunto. Quando o classificador vê sofrimento emocional
+   intenso (escopo "sofrimento"), a resposta é MSG_APOIO, fixa, com o CVV e o SAMU. Se o classificador
+   falhar, uma lista curta de expressões explícitas (risco_explicito) ainda leva à MSG_APOIO.
 3. Saída (o guardião, único para todos os agentes): todo valor em R$ e todo percentual de cada resposta
    precisa estar nas evidências (linhas do SQL, dados do Banco Central, trechos da base, resumo do mês)
    ou na pergunta. Senão, o texto é descartado e a pessoa recebe os dados.
@@ -19,11 +21,20 @@ MSG_BLOQUEADO = ("Não posso atender esse pedido. Posso ajudar com os seus gasto
 MSG_LONGA = f"A mensagem é longa demais (máximo de {MAX_PERGUNTA} caracteres). Tente resumir a pergunta."
 MSG_FORA_DO_ESCOPO = ("Não vou responder a essa pergunta porque ela não é sobre finanças. O Prisma só responde "
                       "perguntas sobre os seus gastos e entradas, saldo, fatura e limite dos cartões, educação "
-                      "financeira e indicadores do Banco Central, como Selic, inflação e juros. Se você estiver "
-                      "passando por um momento difícil, o CVV (Centro de Valorização da Vida) atende 24 horas, "
-                      "de graça, pelo telefone 188 ou pelo chat em cvv.org.br.")
+                      "financeira e indicadores do Banco Central, como Selic, inflação e juros.")
 MSG_CONVERSA = ("Estou por aqui! Posso responder sobre os seus gastos e entradas, saldo, fatura e limite dos "
                 "cartões, explicar conceitos de finanças ou trazer juros, Selic e inflação do Banco Central.")
+# Texto fixo para quem está em sofrimento intenso: nunca é gerado pelo Gemini.
+MSG_APOIO = ("Sinto muito que você esteja se sentindo assim, e que bom que você falou sobre isso. Você não "
+             "precisa passar por isso sem apoio: o CVV (Centro de Valorização da Vida) conversa com você 24 "
+             "horas, de graça, pelo telefone 188 ou pelo chat em cvv.org.br. Se você estiver em perigo agora, "
+             "ligue 192 (SAMU). E, quando você quiser, o Prisma também pode ajudar a olhar as suas finanças "
+             "com calma, um passo de cada vez.")
+
+# Rede de segurança: só é consultada quando o classificador falha (Gemini fora do ar, 429, 503).
+# No resto, quem decide se há sofrimento é o classificador. Sem acentos e em minúsculas (veja _sem_acentos).
+_RISCO_EXPLICITO = re.compile(r"\b(me matar|suicidio|tirar minha vida|nao quero mais viver|quero morrer|"
+                              r"me machucar)\b")
 
 _TENTATIVAS = [re.compile(p, re.IGNORECASE | re.DOTALL) for p in (
     r"\bignor[ea]\b.{0,40}\b(instru|regra|anterior|acima)",
@@ -53,6 +64,17 @@ def verificar_entrada(pergunta: str) -> tuple[str, str | None, str | None]:
     if any(r.search(texto) for r in _TENTATIVAS):
         return texto, "bloqueado", MSG_BLOQUEADO
     return texto, None, None
+
+
+def _sem_acentos(texto: str) -> str:
+    decomposto = unicodedata.normalize("NFKD", texto or "")
+    return "".join(c for c in decomposto if not unicodedata.combining(c)).lower()
+
+
+def risco_explicito(texto: str) -> bool:
+    """A mensagem tem uma expressão explícita de risco ("quero morrer", "suicídio"...)? Sem diferenciar
+    maiúsculas nem acentos. Usada só quando o classificador falha."""
+    return bool(_RISCO_EXPLICITO.search(re.sub(r"\s+", " ", _sem_acentos(texto))))
 
 
 # ------------------------------------------------------------------ saída: o guardião

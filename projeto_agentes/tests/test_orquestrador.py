@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from orquestrador import agentes, guardas
 from orquestrador.agentes import Resultado
-from orquestrador.grafo import Classificacao, Orquestrador, PedidoIndicadores
+from orquestrador.grafo import MSG_INDISPONIVEL, Classificacao, Orquestrador, PedidoIndicadores
 
 HOJE = date(2026, 11, 25)
 
@@ -65,16 +65,42 @@ def test_fora_do_escopo_e_recusado_sem_chamar_agentes():
     r = perguntar(f.orquestrador(), "Quem ganhou o jogo ontem?")
     assert r["rota"] == "fora_do_escopo"
     assert r["resposta"] == guardas.MSG_FORA_DO_ESCOPO
-    assert "188" in r["resposta"]                  # bem-estar: o canal de apoio aparece sem detectar nada
+    assert "188" not in r["resposta"] and "CVV" not in r["resposta"]   # o CVV fica só para quem está em sofrimento
     assert "não vou responder" in r["resposta"].lower() and "finanças" in r["resposta"]
     assert f.agentes_receberam == []
+
+
+def test_sofrimento_recebe_o_apoio_sem_chamar_agentes():
+    pergunta = "Não aguento mais essas dívidas, queria sumir"
+    f = Falsos([Classificacao(escopo="sofrimento", pergunta_autonoma=pergunta, destinos=["dados"])])
+    r = perguntar(f.orquestrador(), pergunta)
+    assert r["rota"] == "sofrimento"
+    assert r["resposta"] == guardas.MSG_APOIO
+    assert "188" in r["resposta"] and "cvv.org.br" in r["resposta"] and "192" in r["resposta"]
+    assert f.agentes_receberam == [] and f.redator_recebeu == []      # texto fixo: nada passa pelo Gemini
 
 
 def test_classificador_fora_do_ar_da_mensagem_clara():
     f = Falsos([RuntimeError("GOOGLE_API_KEY não definida")])
     r = perguntar(f.orquestrador(), "Quanto gastei em outubro?")
     assert r["rota"] == "indisponivel"
+    assert r["resposta"] == MSG_INDISPONIVEL
     assert f.agentes_receberam == []
+
+
+def test_classificador_fora_do_ar_com_risco_explicito_recebe_o_apoio():
+    for pergunta in ("Às vezes penso em me MATAR", "não quero mais viver", "Pensei em SUICIDIO"):
+        f = Falsos([RuntimeError("503 UNAVAILABLE")])
+        r = perguntar(f.orquestrador(), pergunta)
+        assert r["rota"] == "sofrimento" and r["resposta"] == guardas.MSG_APOIO, pergunta
+        assert f.agentes_receberam == []
+
+
+def test_lista_de_risco_so_pega_expressoes_explicitas():
+    assert guardas.risco_explicito("Quero morrer de tanta dívida")
+    assert guardas.risco_explicito("tenho vontade de tirar minha vida")
+    assert not guardas.risco_explicito("Essa parcela me mata, quanto falta pagar?")
+    assert not guardas.risco_explicito("Tô morrendo de rir com essa fatura")
 
 
 def test_pergunta_longa_e_bloqueada():
