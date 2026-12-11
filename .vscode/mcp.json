@@ -2,60 +2,60 @@
   "servers": {
     "prisma-orquestrador": {
       "type": "stdio",
-      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
       "args": [
         "-m",
         "orquestrador"
       ],
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       }
     },
     "prisma-especialista": {
       "type": "stdio",
-      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
       "args": [
         "-m",
         "especialista"
       ],
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       }
     },
     "prisma-indicadores": {
       "type": "stdio",
-      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
       "args": [
         "-m",
         "indicadores"
       ],
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       }
     },
     "prisma-consultas": {
       "type": "stdio",
-      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
       "args": [
         "-m",
         "consultas"
       ],
-      "cwd": "${workspaceFolder}/projeto_agentes",
+      "cwd": "${workspaceFolder}/agents",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+        "PYTHONPATH": "${workspaceFolder}/agents"
       }
     },
     "prisma-agente-sql": {
       "type": "stdio",
-      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
       "args": [
-        "${workspaceFolder}/projeto_agentes/agente_sql/servidor_mcp.py"
+        "${workspaceFolder}/agents/agente_sql/servidor_mcp.py"
       ],
       "env": {
-        "PRISMA_ENV_FILE": "${workspaceFolder}/projeto_agentes/.env"
+        "PRISMA_ENV_FILE": "${workspaceFolder}/agents/.env"
       }
     }
   }

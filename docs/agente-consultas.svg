@@ -36,7 +36,7 @@
   <path class="seta trac" d="M960 198 L985 198 L985 20 L620 20 L620 36" marker-end="url(#seta)"/>
   <rect x="716" y="2" width="168" height="18" fill="#FFFFFF"/>
   <text class="l" x="800" y="15" text-anchor="middle">erro no banco: 1 correção</text>
-  <rect class="grupo" x="40" y="270" width="920" height="34" rx="10"/><text class="g" x="54" y="290">código reaproveitado do PrismaAPP: prompt, exemplos, filtro e validação (PrismaAPP/agent/src)</text>
+  <rect class="grupo" x="40" y="270" width="920" height="34" rx="10"/><text class="g" x="54" y="290">código reaproveitado do PrismaAPP: prompt, exemplos, filtro e validação (mobile-app/agent/src)</text>
   <rect x="40" y="321" width="14" height="14" rx="3" fill="#EEEDFE" stroke="#534AB7"/><text class="l" x="60" y="332">agente ou ferramenta MCP</text>
   <rect x="256.0" y="321" width="14" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A"/><text class="l" x="276.0" y="332">etapa em Python</text>
   <rect x="409.0" y="321" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#5F5E5A" stroke-dasharray="4 3"/><text class="l" x="429.0" y="332">fora da máquina ou opcional</text>

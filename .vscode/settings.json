@@ -1,11 +1,11 @@
 {
-  "python.defaultInterpreterPath": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+  "python.defaultInterpreterPath": "${workspaceFolder}/agents/.venv/bin/python",
   "python.terminal.activateEnvironment": true,
   "python.testing.pytestEnabled": true,
   "python.testing.unittestEnabled": false,
   "python.testing.pytestArgs": ["tests"],
-  "python.testing.cwd": "${workspaceFolder}/projeto_agentes",
-  "python.envFile": "${workspaceFolder}/projeto_agentes/.env",
+  "python.testing.cwd": "${workspaceFolder}/agents",
+  "python.envFile": "${workspaceFolder}/agents/.env",
   "files.exclude": {
     "**/__pycache__": true,
     "**/.pytest_cache": true

@@ -111,7 +111,7 @@ def consultas():
     d.seta((280, 198), (244, 198))
     d.seta((960, 198), (985, 198), (985, 20), (620, 20), (620, 36), tracejada=True)
     d.rotulo(800, 15, "erro no banco: 1 correção", fundo=True)
-    d.grupo(40, 270, 920, 34, "código reaproveitado do PrismaAPP: prompt, exemplos, filtro e validação (PrismaAPP/agent/src)")
+    d.grupo(40, 270, 920, 34, "código reaproveitado do PrismaAPP: prompt, exemplos, filtro e validação (mobile-app/agent/src)")
     return d.salvar()
 
 
@@ -126,7 +126,7 @@ def arquitetura():
     d.caixa(750, 30, 210, "Gemini", "texto e SQL · opcional", "ex")
     d.caixa(40, 140, 210, "agente-sql", "./prisma.sh pluggy", "nt")
     d.caixa(395, 140, 210, "Orquestrador", "LangGraph · guardião", "ag")
-    d.caixa(750, 140, 210, "PrismaAPP", "app Android", "ex")
+    d.caixa(750, 140, 210, "mobile-app", "app Android", "ex")
     d.grupo(20, 228, 960, 120, "serviços locais")
     d.caixa(40, 270, 200, "Consultas", "8006 · SQL validado", "ag")
     d.caixa(280, 270, 200, "Especialista", "8002 · RAG", "ag")

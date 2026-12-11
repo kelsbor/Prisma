@@ -10,9 +10,9 @@ O Prisma tem três partes no mesmo repositório:
 
 | Pasta | O que é | Tecnologia |
 |---|---|---|
-| `PrismaAPP/` | app Android e o servidor do assistente text-to-SQL do app | Kotlin, Compose, Room · Python, FastAPI |
-| `projeto_agentes/agente_sql/` | download dos dados da Pluggy e um agente SQL simples, com métricas e benchmark | Python (biblioteca padrão), MCP |
-| `projeto_agentes/` | orquestrador (LangGraph) e os agentes MCP: Especialista, Indicadores e Consultas | Python, MCP, LangGraph, Chroma, Gemini |
+| `mobile-app/` | app Android e o servidor do assistente text-to-SQL do app | Kotlin, Compose, Room · Python, FastAPI |
+| `agents/agente_sql/` | download dos dados da Pluggy e um agente SQL simples, com métricas e benchmark | Python (biblioteca padrão), MCP |
+| `agents/` | orquestrador (LangGraph) e os agentes MCP: Especialista, Indicadores e Consultas | Python, MCP, LangGraph, Chroma, Gemini |
 
 ### Componentes e responsabilidades
 
@@ -32,7 +32,7 @@ O Prisma tem três partes no mesmo repositório:
 | Os números vêm do SQL e do Python; a IA só escreve | evita valores inventados | guardião com teste (`tests/test_orquestrador.py`); benchmark do agente-sql 37/44 |
 | Orquestrador em LangGraph em vez de CrewAI | estado explícito, chamadas em paralelo (`Send`), histórico (checkpointer) e um guardião determinístico entre as etapas | `orquestrador/grafo.py` |
 | Agentes como servidores MCP | cada agente é independente e reaproveitável (terminal, VS Code, orquestrador) | `.vscode/mcp.json` |
-| Uma fonte de dados (Pluggy) | o app e os agentes leem a mesma `vw_registers` | `projeto_agentes/agente_sql/gerar_banco.py` |
+| Uma fonte de dados (Pluggy) | o app e os agentes leem a mesma `vw_registers` | `agents/agente_sql/gerar_banco.py` |
 | Banco somente leitura | nenhum agente pode alterar dados | `mode=ro`, `query_only`, autorizador do SQLite |
 | Tudo local | privacidade (veja `docs/etica-lgpd-e-vies.md`) | serviços só em `127.0.0.1`, com token |
 | Simplificação na quinzena | Coletor, Armazenamento criptografado, Perfil Financeiro, CrewAI e Langflow saíram: a Pluggy tornou o Coletor desnecessário, e menos peças deixaram o fluxo verificável | histórico do Git |
@@ -49,7 +49,7 @@ O Prisma tem três partes no mesmo repositório:
 
 | API | Para quê | Quem chama | Autenticação | Dados enviados | Limites e tempo | Se falhar |
 |---|---|---|---|---|---|---|
-| **Pluggy** (`api.pluggy.ai`) | contas, cartões, categorias e transações do Open Finance | `projeto_agentes/agente_sql/gerar_banco.py` (`./prisma.sh pluggy`) e o app | Client ID + Client Secret → `apiKey` (`POST /auth`) | credenciais e itemIds | timeout de 60 s; limite mensal de atualizações por CPF | o comando para com mensagem clara; o banco local anterior continua valendo |
+| **Pluggy** (`api.pluggy.ai`) | contas, cartões, categorias e transações do Open Finance | `agents/agente_sql/gerar_banco.py` (`./prisma.sh pluggy`) e o app | Client ID + Client Secret → `apiKey` (`POST /auth`) | credenciais e itemIds | timeout de 60 s; limite mensal de atualizações por CPF | o comando para com mensagem clara; o banco local anterior continua valendo |
 | **Banco Central, SGS** (`api.bcb.gov.br`) | Selic, IPCA e juros médios do crédito | `indicadores/bcb.py` | nenhuma (pública) | só o código da série | timeout de 15 s; cache local de 12 h | usa o cache vencido e avisa; sem cache, devolve erro e o Especialista segue com "(indisponíveis)" |
 | **Gemini** (Google) | classificar, escrever SQL, redigir respostas e embeddings (modo `gemini`) | orquestrador, agente-sql, Especialista, Consultas, assistente do app | `GOOGLE_API_KEY` | pergunta, histórico curto, trechos da base, análise dos gastos e linhas do SQL (detalhes em `docs/etica-lgpd-e-vies.md`) | `LLM_TIMEOUT_S` = 40 s, 2 novas tentativas no orquestrador; cotas do plano | classificador: "não consegui entender agora"; Especialista: devolve os trechos; síntese: mostra as respostas separadas |
 
@@ -79,12 +79,12 @@ O Prisma tem três partes no mesmo repositório:
 ## 3. Organização modular
 
 ```
-projeto_agentes/
+agents/
 ├── orquestrador/   grafo.py (LangGraph), guardas.py (barreiras e guardião), agentes.py (clientes MCP),
 │                   avaliacao.py + casos_roteamento.jsonl (avaliação do roteamento), app.py (MCP)
 ├── especialista/   rag.py, dados.py, formato.py, agente.py (prompt), avaliacao.py, app.py
 ├── indicadores/    bcb.py (API e cache), consultas.py (simulações), series.py, app.py
-├── consultas/      motor.py (reaproveita PrismaAPP/agent/src), app.py
+├── consultas/      motor.py (reaproveita mobile-app/agent/src), app.py
 ├── comum/          config.py (.env único), telemetria.py, servidor_http.py, cliente_mcp.py
 └── tests/          49 testes, sem internet
 ```
