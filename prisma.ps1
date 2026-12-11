@@ -30,13 +30,13 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location -LiteralPath $PSScriptRoot
-$Raiz = $PSScriptRoot
+$Raiz = Join-Path $PSScriptRoot "projeto_agentes"   # o resto roda de projeto_agentes/, onde ficam a .venv e o .env
+Set-Location -LiteralPath $Raiz
 $NoWindows = ($env:OS -eq "Windows_NT")
 if ($NoWindows) { $Py = Join-Path $Raiz ".venv\Scripts\python.exe" } else { $Py = Join-Path $Raiz ".venv/bin/python" }
 $Run = Join-Path $Raiz ".run"
 $PastaApp = Join-Path (Split-Path $Raiz -Parent) "PrismaAPP"
-$PastaSql = Join-Path (Split-Path $Raiz -Parent) "agente-sql"
+$PastaSql = Join-Path $Raiz "agente_sql"
 $Agentes = [ordered]@{ indicadores = 8004; especialista = 8002; consultas = 8006 }   # Indicadores antes do Especialista
 $PortaApp = 8010
 $Oculto = @{}

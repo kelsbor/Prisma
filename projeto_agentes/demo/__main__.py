@@ -3,7 +3,7 @@
     ./prisma.sh demo            (Windows: .\\prisma.ps1 demo)
 
 Gera ~/.prisma/demo/prisma.db com a pessoa fictícia "Ana": 4 meses de conta e cartão, no mesmo formato da
-Pluggy, passando pelo próprio agente-sql/gerar_banco.py (mesmas tabelas e a mesma vw_registers). O perfil foi
+Pluggy, passando pelo próprio agente_sql/gerar_banco.py (mesmas tabelas e a mesma vw_registers). O perfil foi
 montado para os testes: delivery frequente, assinaturas, cartão perto do limite, conta no cheque especial e
 uma compra parcelada. As datas acompanham o dia em que o comando roda.
 
@@ -133,7 +133,7 @@ def gerar(destino: Path = DESTINO, hoje: date | None = None) -> Path:
             return {"results": faturas, "totalPages": 1}
         raise ValueError(caminho)
 
-    pasta_sql = RAIZ.parent / "agente-sql"
+    pasta_sql = RAIZ / "agente_sql"
     if not (pasta_sql / "gerar_banco.py").exists():
         raise SystemExit(f"Não encontrei o agente-sql em {pasta_sql}.")
     sys.path.insert(0, str(pasta_sql))

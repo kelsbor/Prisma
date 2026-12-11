@@ -1,4 +1,4 @@
-"""agente-sql (da equipe, em ../agente-sql): configuração pelo .env único, download da Pluggy simulado e
+"""agente-sql (da equipe, em agente_sql/): configuração pelo .env único, download da Pluggy simulado e
 compatibilidade do banco gerado com o Agente de Consultas e o Especialista. Sem internet."""
 
 import importlib
@@ -12,8 +12,8 @@ import pytest
 
 from comum.config import RAIZ
 
-PASTA_SQL = RAIZ.parent / "agente-sql"
-pytestmark = pytest.mark.skipif(not (PASTA_SQL / "agente.py").exists(), reason="pasta agente-sql não encontrada")
+PASTA_SQL = RAIZ / "agente_sql"
+pytestmark = pytest.mark.skipif(not (PASTA_SQL / "agente.py").exists(), reason="pasta agente_sql não encontrada")
 
 CATEGORIAS = [{"id": "11020000", "description": "Food delivery", "descriptionTranslated": "Delivery de alimentos"},
               {"id": "11000000", "description": "Food", "descriptionTranslated": "Alimentação"},
