@@ -492,9 +492,13 @@ def main():
                  "PLUGGY_ITEM_IDS no .env do projeto.")
     caminho = (PASTA / CONFIG["banco"]).expanduser()
     if caminho.is_file():
-        with sqlite3.connect(caminho.resolve().as_uri() + "?mode=ro", uri=True) as banco:
-            if _usa_schema_android(banco):
-                sys.exit(ANDROID_DATABASE_WARNING)
+        banco = sqlite3.connect(caminho.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            usa_android = _usa_schema_android(banco)
+        finally:
+            banco.close()
+        if usa_android:
+            sys.exit(ANDROID_DATABASE_WARNING)
     linhas = baixar()
     caminho.parent.mkdir(parents=True, exist_ok=True)
     banco = sqlite3.connect(caminho)
