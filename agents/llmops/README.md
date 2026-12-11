@@ -227,17 +227,17 @@ Para saber se uma mudança (prompt, modelo, base de conhecimento, código de um 
 ### Rodando no seu computador
 
 ```powershell
-# antes = main, depois = esta pasta (inclusive alterações ainda não commitadas); 3 repetições de cada lado
-..\prisma.ps1 llmops comparar --antes main --repeticoes 3
+# antes = origin/main (faça `git fetch` antes: a main local pode estar velha), depois = esta pasta (inclusive alterações ainda não commitadas); 3 repetições de cada lado
+..\prisma.ps1 llmops comparar --antes origin/main --repeticoes 3
 
 # duas refs quaisquer (branch, tag ou SHA)
-..\prisma.ps1 llmops comparar --antes main --depois minha-branch --repeticoes 3 --sql
+..\prisma.ps1 llmops comparar --antes origin/main --depois minha-branch --repeticoes 3 --sql
 
 # comparar resultados que você já tem (sem rodar nada)
 ..\prisma.ps1 llmops comparar --resultados-antes resultados\antes --resultados-depois resultados\depois
 ```
 
-Usa o Gemini real e a Ana (dados fictícios), com a chave do seu `.env`. O lado `main` é aberto num `git worktree` temporário, sem mexer na sua pasta de trabalho. Se a ref do "antes" for antiga e não conhecer o `--saida`, o runner refaz a medição pela saída `--json`. Os arquivos saem em `~/.prisma/llmops/comparacao/` (ou em `--saida`): `comparacao.png`, `comparacao.md` e `comparacao.json`. Com `--falhar-se-piorar`, o comando sai com código 1 se alguma métrica piorar.
+Usa o Gemini real e a Ana (dados fictícios), com a chave do seu `.env`. O lado `origin/main` é aberto num `git worktree` temporário, sem mexer na sua pasta de trabalho. Se a ref do "antes" for antiga e não conhecer o `--saida`, o runner refaz a medição pela saída `--json`. Os arquivos saem em `~/.prisma/llmops/comparacao/` (ou em `--saida`): `comparacao.png`, `comparacao.md` e `comparacao.json`. Com `--falhar-se-piorar`, o comando sai com código 1 se alguma métrica piorar.
 
 **Por que repetir:** o Gemini varia entre execuções e os benchmarks são pequenos, então uma execução só engana. Com `--repeticoes 3` cada lado vale pela **mediana** das medições.
 
@@ -259,6 +259,28 @@ Usa o Gemini real e a Ana (dados fictícios), com a chave do seu `.env`. O lado 
 
 **No exemplo:** o roteamento melhorou em tudo e ficou mais rápido; no ponta a ponta, `acuracia_destinos` e `cobertura_termos_fontes` subiram, mas `cobertura_fatos` caiu de 0,846 para 0,80 (encostou no limiar) e a latência piorou. Moral: uma mudança pode melhorar uma coisa e piorar outra, e o gráfico mostra o preço de cada troca.
 
+### Primeiro resultado real: `origin/main` x esta branch (11/12/2026)
+
+Medido com o Gemini real (`gemini-3.5-flash-lite`), 3 repetições de cada lado (mediana), levou 27 minutos. Arquivos em `llmops/resultados/main-vs-atual-2026-12-11/` (`comparacao.png`, `comparacao.md`, `comparacao.json`).
+
+![Comparação real: origin/main x esta branch](resultados/main-vs-atual-2026-12-11/comparacao.png)
+
+| Benchmark | Métrica | Antes | Depois | Veredito |
+|---|---|---|---|---|
+| roteamento | `acerto_total`, `acerto_escopo`, `acerto_destinos` | 1,0 | 1,0 | igual |
+| roteamento | `p95_ms` | 5 418 | 7 876 | piorou (ruído, veja abaixo) |
+| ponta a ponta | rota, destinos, agentes, termos e fundamentação numérica | 1,0 | 1,0 | igual |
+| ponta a ponta | `cobertura_fatos` | 0,846 | 0,692 | piorou (veja abaixo) |
+| ponta a ponta | `latencia_p95_ms` | 18 261 | 14 666 | melhorou |
+
+**Como interpretar (o que este resultado NÃO mostra):** esta branch não mudou o comportamento dos agentes; ela só acrescentou o LLMOps. Portanto as duas "piores" não são regressão de produto:
+
+- **`cobertura_fatos`:** a única falha, nos dois lados e em todas as repetições, é o caso `onde_economizar` (problema já conhecido: o gabarito depende da data). O ponta a ponta agora usa a data fixa 2026-12-05 e a `origin/main` usa a data do dia (11/12), então os gabaritos são diferentes e o número não é comparável. Com a data fixa, as próximas execuções passam a ser comparáveis entre si.
+- **Latência do roteamento:** as três repetições variaram muito (4,8 / 12,8 / 7,9 s no "depois" e 5,4 / 4,2 / 9,5 s no "antes"): é variação do Gemini, não efeito de código.
+- Roteamento 100% nos dois lados (29 casos), sem nenhum erro 429.
+
+Serve como **linha de base real** e como medida do ruído: para uma mudança só valer como melhoria ou piora, a diferença precisa passar da variação entre repetições.
+
 **Cuidados:** poucas diferenças (um ou dois casos) são ruído, não efeito. Confie mais em melhorias que aparecem em várias métricas e em mais de uma repetição. Mudança de prompt, modelo ou base só deve entrar se nenhuma métrica importante ficar vermelha.
 
 ## 7. Progresso
@@ -274,7 +296,8 @@ Usa o Gemini real e a Ana (dados fictícios), com a chave do seu `.env`. O lado 
 - [x] Casos de segurança (nível 1) e grafo real com falsos (nível 1b)
 - [x] Subcomando `llmops` em `prisma.sh` e `prisma.ps1`
 - [x] Comparação antes x depois (`llmops comparar`) com gráfico de barras, local e no Actions (manual)
-- [ ] Primeira execução real do workflow e calibração de limiares e baseline (3 execuções com Gemini)
+- [x] Primeira comparação real com Gemini (origin/main x branch, 3 repetições)
+- [ ] Calibrar limiares e baseline com as medições reais e rodar o nível 2 no GitHub
 - [ ] Secret `GOOGLE_API_KEY` dedicado e custo estimado no resumo do job
 - [ ] Cenários com gabarito por SQL e oráculo do BCB
 - [ ] Check obrigatório `llmops-portao` e atualização do `docs/mlops.md`

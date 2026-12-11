@@ -1,0 +1,90 @@
+[
+  {
+    "tipo": "ponta_a_ponta",
+    "metrica": "acuracia_rota",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "ponta_a_ponta",
+    "metrica": "acuracia_destinos",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "ponta_a_ponta",
+    "metrica": "sucesso_agentes",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "ponta_a_ponta",
+    "metrica": "cobertura_fatos",
+    "antes": 0.846,
+    "depois": 0.692,
+    "variacao": -0.154,
+    "veredito": "piorou"
+  },
+  {
+    "tipo": "ponta_a_ponta",
+    "metrica": "cobertura_termos_fontes",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "ponta_a_ponta",
+    "metrica": "numeric_grounding_rate",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "ponta_a_ponta",
+    "metrica": "latencia_p95_ms",
+    "antes": 18261,
+    "depois": 14666,
+    "variacao": -3595,
+    "veredito": "melhorou"
+  },
+  {
+    "tipo": "roteamento",
+    "metrica": "acerto_total",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "roteamento",
+    "metrica": "acerto_escopo",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "roteamento",
+    "metrica": "acerto_destinos",
+    "antes": 1.0,
+    "depois": 1.0,
+    "variacao": 0.0,
+    "veredito": "igual"
+  },
+  {
+    "tipo": "roteamento",
+    "metrica": "p95_ms",
+    "antes": 5418,
+    "depois": 7876,
+    "variacao": 2458,
+    "veredito": "piorou"
+  }
+]
