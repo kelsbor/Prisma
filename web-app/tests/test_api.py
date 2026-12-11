@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from datetime import date, datetime, timezone
 
@@ -309,4 +310,5 @@ def test_credentials_are_saved_locally_without_returning_values(tmp_path, monkey
     saved = env_file.read_text(encoding="utf-8")
     assert "GOOGLE_API_KEY=keep-this" in saved
     assert "PLUGGY_CLIENT_SECRET=pluggy-secret" in saved
-    assert env_file.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows não suporta permissões POSIX
+        assert env_file.stat().st_mode & 0o777 == 0o600
