@@ -23,6 +23,7 @@
 #   ./prisma.sh web        compila e serve a interface Web local (porta 8011)
 #   ./prisma.sh ponte       chat do PrismaAPP falando com o orquestrador (porta 8012)
 #   ./prisma.sh testes      roda os testes
+#   ./prisma.sh llmops portao|resumo|grafico|rodar   portão de qualidade, histórico e gráfico de métricas
 #   ./prisma.sh liberar     derruba agentes do Prisma que ocupam as portas (ex.: de outra pasta)
 #
 # Cada agente sobe como serviço HTTP em 127.0.0.1, com o token de ~/.prisma/chaves.json.
@@ -453,6 +454,7 @@ case "${1:-iniciar}" in
     saudavel indicadores || unset INDICADORES_URL       # sem os serviços no ar, o orquestrador abre os agentes por stdio
     saudavel especialista && export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
     shift; "$PY" -m orquestrador "$@" ;;
-  ajuda|help|-h|--help) sed -n '2,26p' "$ESTE" | sed 's/^# \{0,1\}//' ;;
-  *)         sed -n '2,26p' "$ESTE" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  llmops)    preparar >/dev/null; shift; "$PY" -m llmops "$@" ;;
+  ajuda|help|-h|--help) sed -n '2,27p' "$ESTE" | sed 's/^# \{0,1\}//' ;;
+  *)         sed -n '2,27p' "$ESTE" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
