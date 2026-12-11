@@ -9,7 +9,7 @@ from pathlib import Path
 
 from llmops import gate, grafico, historico
 
-ARQUIVOS = {"roteamento": "roteamento.json", "ponta_a_ponta": "ponta_a_ponta.json", "rag": "rag.json"}
+ARQUIVOS = {"roteamento": "roteamento.json", "ponta_a_ponta": "ponta_a_ponta.json", "rag": "rag.json", "sql": "sql.json"}
 RAIZ = Path(__file__).resolve().parents[1]      # agents/
 
 
@@ -63,21 +63,26 @@ def portao(args) -> int:
     return codigo
 
 
-def _rodar_python(modulo_args: list[str], saida: Path) -> bool:
+def _rodar_python(comando: list[str], saida: Path) -> bool:
+    """Roda um benchmark e confere o JSON de saída. Apaga o arquivo antigo antes: um resultado velho
+    não pode mascarar uma execução que quebrou."""
     saida.parent.mkdir(parents=True, exist_ok=True)
+    saida.unlink(missing_ok=True)
     env = {**os.environ, "PYTHONPATH": str(RAIZ), "PYTHONIOENCODING": "utf-8"}
-    subprocess.run([sys.executable, "-m", *modulo_args, "--saida", str(saida)], cwd=RAIZ, env=env)
+    subprocess.run([sys.executable, *comando, "--saida", str(saida)], cwd=RAIZ, env=env)
     # o benchmark pode terminar com código 1 quando há casos reprovados; o que importa é ter o JSON
     return saida.exists()
 
 
 def rodar(args) -> int:
     pasta = Path(args.saida).resolve()
-    ok = _rodar_python(["orquestrador", "avaliar", "--json"], pasta / ARQUIVOS["roteamento"])
-    pap = ["orquestrador", "avaliar-ponta-a-ponta", "--json"] + ([] if args.com_juiz else ["--sem-juiz"])
+    ok = _rodar_python(["-m", "orquestrador", "avaliar", "--json"], pasta / ARQUIVOS["roteamento"])
+    pap = ["-m", "orquestrador", "avaliar-ponta-a-ponta", "--json"] + ([] if args.com_juiz else ["--sem-juiz"])
     ok = _rodar_python(pap, pasta / ARQUIVOS["ponta_a_ponta"]) and ok
     if args.rag:
-        ok = _rodar_python(["especialista", "avaliar", "--json"], pasta / ARQUIVOS["rag"]) and ok
+        ok = _rodar_python(["-m", "especialista", "avaliar", "--json"], pasta / ARQUIVOS["rag"]) and ok
+    if args.sql:
+        ok = _rodar_python(["agente_sql/avaliar.py"], pasta / ARQUIVOS["sql"]) and ok
     return 0 if ok else 1
 
 
@@ -124,6 +129,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--saida", type=Path, required=True, help="pasta dos resultados")
     r.add_argument("--com-juiz", action="store_true", help="liga o juiz LLM (informativo)")
     r.add_argument("--rag", action="store_true", help="inclui o benchmark do RAG (precisa do índice)")
+    r.add_argument("--sql", action="store_true", help="inclui o benchmark do agente-sql (precisa do banco de referência)")
     r.set_defaults(func=rodar)
 
     g = sub.add_parser("grafico", help="PNG com a evolução das métricas (precisa de matplotlib)")

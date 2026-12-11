@@ -6,13 +6,13 @@ Códigos de saída:
   0  aprovado
   1  reprovado (métrica abaixo/acima do limiar, ausente, ou regressão contra o baseline)
   2  uso incorreto
-  3  inconclusivo (falha externa, como Gemini ou BCB fora do ar): é um AVISO e não bloqueia o merge (D15)
+  3  inconclusivo (falha externa, como Gemini ou BCB fora do ar): é um AVISO e não bloqueia o merge
 
 Regras:
-  - Métrica ausente (ou None) REPROVA (D5): quem não mede não passa.
+  - Métrica ausente (ou None) REPROVA: quem não mede não passa.
   - `min`: valor >= limite. `max`: valor <= limite.
   - `inconclusivo_se_maior_que`: se a métrica passar do limite, a execução é inconclusiva (não reprova).
-  - Baseline (D8): `min` não pode cair mais que `tolerancia.min` (absoluta) abaixo do baseline;
+  - Baseline: `min` não pode cair mais que `tolerancia.min` (absoluta) abaixo do baseline;
     `max` não pode subir mais que `tolerancia.max_relativa` (fração) acima do baseline.
   - Uma reprovação sempre vence o inconclusivo.
 Escreve a tabela em Markdown no stdout (serve para o resumo do job no GitHub Actions).
