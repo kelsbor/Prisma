@@ -6,6 +6,7 @@
 #                  Aplica o portão (`llmops/gate.py`): reprova se uma métrica sair do limiar, faltar ou regredir
 #                  contra `llmops/baseline.json`. Falha externa (429, BCB fora) é INCONCLUSIVO: aviso, não bloqueia (D15).
 #  historico       grava as métricas na branch `llmops-historico` (só main) e gera o gráfico de evolução.
+#  comparacao      antes x depois com Gemini real: só manual (`base` = ref do antes). Gera o gráfico de barras.
 #  llmops-portao   job final consolidado: é este o check a exigir em Settings → Branches.
 name: llmops
 
@@ -21,6 +22,14 @@ on:
         description: "Ligar o juiz LLM (informativo, gasta mais cota)"
         type: boolean
         default: false
+      base:
+        description: "Comparar antes x depois: ref git do 'antes' (ex.: main). Vazio = não compara"
+        type: string
+        default: ""
+      repeticoes:
+        description: "Repetições de cada lado na comparação (mediana; o Gemini varia entre execuções)"
+        type: string
+        default: "3"
 
 permissions:
   contents: read
@@ -48,6 +57,20 @@ jobs:
         run: |
           cd agents
           python -m pytest -q llmops
+      - name: Gráfico de comparação antes x depois (exemplo fictício, prova que o matplotlib funciona no CI)
+        run: |
+          cd agents
+          python -m llmops comparar \
+            --resultados-antes llmops/referencia/comparacao-exemplo/antes \
+            --resultados-depois llmops/referencia/comparacao-exemplo/depois \
+            --saida "$RUNNER_TEMP/comparacao-exemplo" --titulo "exemplo (dados fictícios)" \
+            --aviso "EXEMPLO · DADOS FICTÍCIOS" > /dev/null
+          test -s "$RUNNER_TEMP/comparacao-exemplo/comparacao.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llmops-comparacao-exemplo
+          path: ${{ runner.temp }}/comparacao-exemplo/comparacao.png
+          retention-days: 7
       - name: Testes dos benchmarks e da telemetria (offline, Gemini falso)
         run: |
           cd agents
@@ -118,6 +141,58 @@ jobs:
           codigo="${{ steps.portao.outputs.codigo }}"
           if [ "$codigo" = "3" ]; then echo "::warning::Nível 2 inconclusivo (falha externa)."; exit 0; fi
           exit "${codigo:-1}"
+
+  comparacao:
+    # Antes x depois com Gemini real: só manual, informando a ref do "antes" (nunca em PR, nunca em fork).
+    needs: offline
+    if: github.event_name == 'workflow_dispatch' && inputs.base != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: llmops-gemini
+      cancel-in-progress: false
+    env:
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      PRISMA_ARIZE: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0           # precisa da história para abrir a ref do "antes"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agents/requirements.txt
+      - name: Conferir a chave do Gemini
+        run: |
+          if [ -z "$GOOGLE_API_KEY" ]; then
+            echo "::error::Secret GOOGLE_API_KEY ausente: a comparação não pode rodar."
+            exit 1
+          fi
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agents/requirements.txt -r agents/llmops/requirements.txt
+      - name: Comparar antes x depois
+        env:
+          BASE: ${{ inputs.base }}
+          REPETICOES: ${{ inputs.repeticoes }}
+          COM_JUIZ: ${{ inputs.com_juiz }}
+        run: |
+          cd agents
+          export PRISMA_DIR="$RUNNER_TEMP/prisma"
+          mkdir -p "$PRISMA_DIR"
+          extra=""
+          if [ "$COM_JUIZ" = "true" ]; then extra="--com-juiz"; fi
+          python -m llmops comparar --antes "$BASE" --depois "$GITHUB_SHA" --repeticoes "${REPETICOES:-3}" \
+            --saida "$GITHUB_WORKSPACE/comparacao" $extra
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llmops-comparacao
+          path: comparacao/
+          retention-days: 30
+          if-no-files-found: warn
 
   historico:
     needs: avaliacao-llm
@@ -195,7 +270,7 @@ jobs:
           exit 1
 
   llmops-portao:
-    needs: [offline, avaliacao-llm, historico]
+    needs: [offline, avaliacao-llm, historico, comparacao]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -204,6 +279,7 @@ jobs:
           echo "offline: ${{ needs.offline.result }}"
           echo "avaliacao-llm: ${{ needs.avaliacao-llm.result }}"
           echo "historico: ${{ needs.historico.result }}"
+          echo "comparacao: ${{ needs.comparacao.result }}"
           if [ "${{ needs.offline.result }}" != "success" ]; then
             echo "::error::Nível 1 (offline) falhou."; exit 1
           fi
@@ -214,4 +290,8 @@ jobs:
           case "${{ needs.historico.result }}" in
             success|skipped) ;;
             *) echo "::warning::Falha ao gravar o histórico (informativo, não bloqueia)." ;;
+          esac
+          case "${{ needs.comparacao.result }}" in
+            success|skipped) ;;
+            *) echo "::warning::A comparação antes x depois falhou (informativa, não bloqueia)." ;;
           esac
