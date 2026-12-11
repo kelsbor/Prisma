@@ -129,7 +129,12 @@ def _criar_worktree(ref: str, tmp: Path) -> Path:
     destino = Path(tmp) / f"wt-{abs(hash(ref)) % 10**6}"
     subprocess.run(["git", "worktree", "add", "--detach", str(destino), ref], cwd=topo, check=True,
                    capture_output=True, text=True)
-    return destino / RAIZ.relative_to(topo)
+    agents = destino / RAIZ.relative_to(topo)
+    if not agents.is_dir():
+        subprocess.run(["git", "worktree", "remove", "--force", str(destino)], cwd=topo, capture_output=True)
+        raise RuntimeError(f"A ref '{ref}' não tem a pasta {RAIZ.relative_to(topo)}/ (estrutura antiga ou branch "
+                           "local desatualizada). Use uma ref atual, como origin/main, depois de `git fetch`.")
+    return agents
 
 
 def _remover_worktree(raiz_agents: Path) -> None:
@@ -145,7 +150,12 @@ def _lado(nome: str, ref: str, pronto: Path | None, args, base: Path, tmp: Path)
     if pronto:
         return [Path(pronto)]
     atual = ref in ("", "atual")
-    raiz = RAIZ if atual else _criar_worktree(ref, tmp)
+    try:
+        raiz = RAIZ if atual else _criar_worktree(ref, tmp)
+    except (RuntimeError, subprocess.CalledProcessError) as erro:
+        detalhe = erro.stderr.strip() if isinstance(erro, subprocess.CalledProcessError) and erro.stderr else erro
+        print(f"Não foi possível abrir a ref '{ref}': {detalhe}", file=sys.stderr)
+        return None
     try:
         pastas = []
         for i in range(args.repeticoes):
@@ -238,7 +248,8 @@ def main(argv: list[str]) -> int:
 
     c = sub.add_parser("comparar", help="antes x depois de uma mudança: roda os benchmarks nos dois lados e "
                                         "gera o gráfico de barras e a tabela")
-    c.add_argument("--antes", default="main", help="ref git do 'antes' (padrão: main)")
+    c.add_argument("--antes", default="origin/main", help="ref git do 'antes' (padrão: origin/main; faça "
+                                                        "`git fetch` antes, a main local pode estar velha)")
     c.add_argument("--depois", default="atual", help="ref git do 'depois' ou 'atual' = esta pasta, com as "
                                                       "alterações não commitadas (padrão)")
     c.add_argument("--resultados-antes", type=Path, help="usa esta pasta de resultados em vez de rodar o 'antes'")

@@ -137,3 +137,18 @@ def test_worktree_de_uma_ref(monkeypatch, tmp_path):
     assert (raiz / "marca.txt").read_text() == "v1"
     cli._remover_worktree(raiz)
     assert not raiz.exists()
+
+
+def test_ref_sem_a_pasta_agents_da_erro_claro(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "outra").mkdir(parents=True)
+    (repo / "outra" / "x.txt").write_text("1")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "velho"], cwd=repo, check=True)
+    monkeypatch.setattr(cli, "RAIZ", repo / "agents")
+    monkeypatch.setattr(cli, "_git_topo", lambda: repo)
+    with pytest.raises(RuntimeError, match="origin/main"):
+        cli._criar_worktree("HEAD", tmp_path / "wt")
+    assert cli._lado("antes", "HEAD", None, type("A", (), {"repeticoes": 1})(), tmp_path, tmp_path / "wt2") is None
