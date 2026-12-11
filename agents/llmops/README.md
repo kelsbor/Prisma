@@ -27,7 +27,7 @@ Estado em **2026-12-11**. Os números da seção 3 são medições registradas p
 |---|---|---|
 | Portão | `llmops/gate.py`, `limiares.json`, `baseline.json` | métrica ausente **reprova**; regressão contra o baseline reprova; falha externa vira **inconclusivo** (aviso); tipos `roteamento`, `ponta_a_ponta`, `rag` |
 | Histórico | `llmops/historico.py` | um JSON só com métricas numéricas por execução, em `~/.prisma/llmops/historico/` |
-| Gráfico e tabela | `llmops/grafico.py` | PNG com matplotlib (limiares tracejados, X vermelho = falhou, quadrado cinza = inconclusivo) e tabela Markdown |
+| Gráfico e tabela | `llmops/grafico.py`, `llmops/referencia/` | PNG com matplotlib (limiares tracejados, X vermelho = falhou, quadrado cinza = inconclusivo) e tabela Markdown |
 | Comandos | `llmops/cli.py` · `python -m llmops` · `prisma llmops ...` | `gate`, `portao`, `rodar` (`--rag`, `--sql`, `--com-juiz`), `grafico`, `resumo` |
 | `--saida` | `orquestrador avaliar`, `orquestrador avaliar-ponta-a-ponta`, `especialista avaliar`, `agente_sql/avaliar.py` | grava o resultado em JSON limpo, sem ruído de log |
 | CI | `.github/workflows/llmops.yml` | jobs `offline`, `avaliacao-llm`, `historico` e `llmops-portao` |
@@ -166,7 +166,45 @@ Não use o terminal UCRT64 (MSYS2): o agente-sql por stdio quebra com "Error exe
 | `historico` | só em `main` | grava os JSON de métricas na branch `llmops-historico` (único job com `contents: write`), gera o PNG e a tabela no resumo do job |
 | `llmops-portao` | sempre | consolida os resultados; é o check a exigir em Settings → Branches |
 
-## 5. Progresso
+## 5. Como ler o gráfico de evolução
+
+O gráfico mostra, execução após execução, se a qualidade dos agentes está **melhorando, estável ou piorando**. É gerado por `python -m llmops grafico` (ou `prisma llmops grafico`) a partir do histórico de métricas.
+
+![Gráfico de referência: medições de 03/12 e 09/12](referencia/grafico-linha-de-base.png)
+
+*Gráfico de referência (`llmops/referencia/grafico-linha-de-base.png`): são as medições já registradas pela equipe em 03/12 e 09/12 (seção 3). Cada métrica tem **um ponto só**, então ele serve como ponto de partida: as próximas execuções devem ser comparadas com ele. Os JSON de origem estão em `llmops/referencia/` e o gráfico se refaz com `python -m llmops grafico --historico llmops/referencia --saida llmops/referencia/grafico-linha-de-base.png`.*
+
+**Como o gráfico é organizado**
+
+- Há **um par de painéis por benchmark** (`roteamento`, `ponta_a_ponta`, `rag`, `sql`). À esquerda ficam as **taxas** (de 0 a 1, quanto mais alto melhor); à direita, a **latência** em milissegundos (quanto mais baixo melhor). Painel com "sem dados ainda" significa que nenhuma execução registrou aquela medida.
+- O **eixo horizontal** é a sequência de execuções, da mais antiga para a mais nova, com a data de cada uma. O espaçamento entre os pontos é igual, mesmo que tenham passado dias entre uma execução e outra.
+- Cada **linha colorida** é uma métrica (por exemplo `cobertura_fatos` ou `mrr`). Só aparecem as métricas que têm limiar em `limiares.json`.
+- A **linha tracejada**, na mesma cor da métrica, é o **limiar** do portão: abaixo dele (nas taxas) ou acima dele (na latência) o portão reprova.
+
+**Símbolos**
+
+| Símbolo | Significa |
+|---|---|
+| Círculo na cor da linha | execução que passou no portão |
+| **X vermelho** | execução que **reprovou** (métrica fora do limiar, ausente ou com regressão contra o baseline) |
+| **Quadrado cinza** | execução **inconclusiva**: falha externa (Gemini ou BCB fora do ar, erro 429). Não bloqueia, mas o valor não é confiável |
+
+**O que olhar na prática**
+
+1. **Linha caindo em direção ao tracejado:** a qualidade está piorando mesmo sem reprovar. Vale investigar antes de reprovar.
+2. **X vermelho:** abra o resumo do job daquela execução para ver qual métrica falhou.
+3. **Sequência de quadrados cinza:** o benchmark não está medindo; verifique a chave e a cota do Gemini.
+4. **Salto grande na latência:** compare com mudanças de prompt, modelo ou agente nessa execução (`sha` no histórico).
+5. Uma mudança de prompt, modelo ou base só entra se a métrica correspondente **não piorar** em relação ao gráfico.
+
+**Limites**
+
+- Com poucas execuções o gráfico ainda não mostra tendência; ele ganha sentido depois de várias execuções do nível 2.
+- Os benchmarks usam poucos casos (9 no ponta a ponta, 29 no roteamento): uma variação de um caso muda a taxa de forma visível. Olhe a tendência, não um ponto isolado.
+- As respostas do Gemini variam entre execuções (o modelo ignora a temperatura), então pequenas oscilações são normais.
+- As medições de referência são de modos e datas diferentes, e algumas métricas (como a latência por benchmark) não foram registradas na época.
+
+## 6. Progresso
 
 - [x] Telemetria sem conteúdo e resumo de custos
 - [x] Benchmarks de roteamento, ponta a ponta, RAG e SQL

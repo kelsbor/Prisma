@@ -63,11 +63,13 @@ def gerar(registros: list[dict], limiares: dict, saida: Path) -> Path:
             if nomes:
                 ax.legend(fontsize=7, loc="best")
             else:
-                ax.text(0.5, 0.5, "sem dados", ha="center", va="center", transform=ax.transAxes)
+                ax.axis("off")
+                ax.text(0.5, 0.5, "sem dados ainda", ha="center", va="center", color="gray",
+                        transform=ax.transAxes)
             ax.grid(alpha=0.3)
     fig.suptitle("Prisma · evolução das métricas de LLMOps (tracejado = limiar; X vermelho = falhou; "
                  "quadrado cinza = inconclusivo)", fontsize=10)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
     saida = Path(saida)
     saida.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(saida, dpi=120)

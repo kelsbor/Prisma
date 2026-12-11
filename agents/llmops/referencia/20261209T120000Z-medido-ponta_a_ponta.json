@@ -1,0 +1,13 @@
+{
+  "versao": 1,
+  "quando": "2026-12-09T12:00:00Z",
+  "sha": "medido",
+  "branch": "referencia",
+  "nivel": "manual",
+  "tipo": "ponta_a_ponta",
+  "status": "aprovado",
+  "metricas": {
+    "cobertura_fatos": 0.846,
+    "acuracia_destinos": 0.889
+  }
+}
