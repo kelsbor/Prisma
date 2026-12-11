@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from comum import telemetria
 
+HOJE_ANA = date(2026, 12, 5)     # data fixa do benchmark: os gabaritos da Ana não mudam com o calendário
 ARQUIVO = Path(__file__).with_name("casos_ponta_a_ponta.jsonl")
 CASOS_SQL = Path(__file__).resolve().parents[1] / "agente_sql" / "benchmark" / "casos.jsonl"
 BANCO_MOCK = Path(__file__).resolve().parents[1] / "agente_sql" / "prisma.db"
@@ -424,7 +425,7 @@ async def _executar(casos, referencias, hoje, juiz_llm: bool) -> dict:
 
 def avaliar(juiz_llm: bool = True, casos: list[dict] | None = None, hoje: date | None = None,
             banco_mock: bool = False) -> dict:
-    hoje = hoje or date.today()
+    hoje = hoje or HOJE_ANA
     casos = [dict(caso) for caso in casos] if casos is not None else carregar()
 
     from especialista import rag

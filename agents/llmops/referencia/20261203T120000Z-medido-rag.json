@@ -1,0 +1,13 @@
+{
+  "versao": 1,
+  "quando": "2026-12-03T12:00:00Z",
+  "sha": "medido",
+  "branch": "referencia",
+  "nivel": "manual",
+  "tipo": "rag",
+  "status": "aprovado",
+  "metricas": {
+    "acerto@4": 0.94,
+    "mrr": 0.79
+  }
+}

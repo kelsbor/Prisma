@@ -1,0 +1,5 @@
+# As pastas antes/ e depois/ guardam as respostas completas de cada caso (grandes): ficam fora do git.
+# Só comparacao.png, comparacao.md e comparacao.json de cada comparação são versionados.
+*/antes/
+*/depois/
+fumaca/

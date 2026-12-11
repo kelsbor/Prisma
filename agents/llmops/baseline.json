@@ -1,0 +1,17 @@
+{
+  "_comentario": "Valores aceitos por benchmark. Só muda por PR revisado. Semente com as medições registradas em 03/12 a 10/12; completar com as 3 execuções reais de calibração.",
+  "roteamento": {
+    "acerto_total": 1.0
+  },
+  "ponta_a_ponta": {
+    "cobertura_fatos": 0.846,
+    "acuracia_destinos": 0.889
+  },
+  "rag": {
+    "acerto@4": 0.94,
+    "mrr": 0.79
+  },
+  "sql": {
+    "acerto_fatos": 0.84
+  }
+}

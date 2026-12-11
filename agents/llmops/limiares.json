@@ -1,0 +1,47 @@
+{
+  "_comentario": "PROVISÓRIOS: pior valor já medido (03/12 a 10/12) menos uma margem. Recalibrar com 3 execuções reais e depois só endurecer. min: métrica >= valor; max: métrica <= valor; inconclusivo_se_maior_que: falha externa (aviso, não reprova).",
+  "tolerancia": {
+    "min": 0.05,
+    "max_relativa": 0.5
+  },
+  "roteamento": {
+    "min": {
+      "acerto_total": 0.85,
+      "acerto_escopo": 0.9,
+      "acerto_destinos": 0.85
+    },
+    "max": {
+      "p95_ms": 30000
+    },
+    "inconclusivo_se_maior_que": {
+      "falhas_de_execucao": 0
+    }
+  },
+  "ponta_a_ponta": {
+    "min": {
+      "acuracia_rota": 0.85,
+      "acuracia_destinos": 0.85,
+      "sucesso_agentes": 0.85,
+      "cobertura_fatos": 0.8,
+      "cobertura_termos_fontes": 0.85,
+      "numeric_grounding_rate": 0.9
+    },
+    "max": {
+      "latencia_p95_ms": 60000
+    }
+  },
+  "rag": {
+    "min": {
+      "acerto@4": 0.85,
+      "mrr": 0.7
+    }
+  },
+  "sql": {
+    "min": {
+      "acerto_fatos": 0.75
+    },
+    "inconclusivo_se_maior_que": {
+      "falhas_do_agente": 0
+    }
+  }
+}

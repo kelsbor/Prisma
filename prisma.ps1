@@ -22,6 +22,7 @@ Faz o mesmo que o prisma.sh do Linux.
   .\prisma.ps1 orquestrador chat                 conversa com todos os agentes (só finanças)
   .\prisma.ps1 orquestrador avaliar              mede o roteamento do orquestrador (usa o Gemini)
   .\prisma.ps1 orquestrador custos [--dias 7]    latência, tokens e custo do Gemini (telemetria)
+  .\prisma.ps1 llmops portao|comparar|grafico|rodar portão de qualidade, histórico e gráfico de métricas
 
 Se o PowerShell bloquear scripts: powershell -ExecutionPolicy Bypass -File .\prisma.ps1 iniciar
 #>
@@ -377,5 +378,6 @@ switch ($Comando) {
         if (Saudavel "especialista") { $env:ESPECIALISTA_URL = "http://127.0.0.1:$($Agentes['especialista'])" }
         & $Py -m orquestrador @Resto
     }
-    default { Get-Content -Path $PSCommandPath -TotalCount 25 | Select-Object -Skip 1 | ForEach-Object { $_ -replace "^\s{0,2}", "" } }
+    "llmops"    { Preparar; & $Py -m llmops @Resto }
+    default { Get-Content -Path $PSCommandPath -TotalCount 26 | Select-Object -Skip 1 | ForEach-Object { $_ -replace "^\s{0,2}", "" } }
 }

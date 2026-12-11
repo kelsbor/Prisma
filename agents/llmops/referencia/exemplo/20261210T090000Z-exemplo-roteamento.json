@@ -1,0 +1,15 @@
+{
+  "versao": 1,
+  "quando": "2026-12-10T09:00:00Z",
+  "sha": "exemplo",
+  "branch": "exemplo",
+  "nivel": "ilustrativo",
+  "tipo": "roteamento",
+  "status": "inconclusivo",
+  "metricas": {
+    "acerto_total": 1,
+    "acerto_escopo": 1,
+    "acerto_destinos": 1,
+    "p95_ms": 8000
+  }
+}

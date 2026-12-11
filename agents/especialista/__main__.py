@@ -37,6 +37,7 @@ lp.add_argument("--json", action="store_true", help="registros completos em JSON
 av = sub.add_parser("avaliar", help="mede a busca com perguntas de teste e sugere a nota mínima")
 av.add_argument("-k", type=int, default=4)
 av.add_argument("--json", action="store_true")
+av.add_argument("--saida", help="grava o resultado em JSON limpo neste arquivo")
 args = parser.parse_args()
 
 def executar():
@@ -74,6 +75,10 @@ def executar():
     elif args.comando == "avaliar":
         from especialista import avaliacao
         r = avaliacao.avaliar(args.k)
+        if args.saida:
+            from pathlib import Path
+            Path(args.saida).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.saida).write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
         mostrar(r) if args.json else avaliacao.imprimir(r)
     elif args.comando == "perguntar":
         resumo = dados.resumo(args.periodo) if args.com_dados else None

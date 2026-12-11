@@ -1,0 +1,12 @@
+{
+  "versao": 1,
+  "quando": "2026-12-03T12:00:00Z",
+  "sha": "medido",
+  "branch": "referencia",
+  "nivel": "manual",
+  "tipo": "roteamento",
+  "status": "aprovado",
+  "metricas": {
+    "acerto_total": 0.96
+  }
+}

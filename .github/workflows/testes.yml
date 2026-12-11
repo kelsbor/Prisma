@@ -39,7 +39,7 @@ jobs:
       - name: Verificar o código (pyflakes)
         run: |
           cd agents
-          python -m pyflakes orquestrador especialista indicadores consultas comum agente_sql web tests ../docs/gerar_diagramas.py
+          python -m pyflakes orquestrador especialista indicadores consultas comum agente_sql web llmops tests ../docs/gerar_diagramas.py
 
       - name: Verificar o prisma.sh (shellcheck)
         run: shellcheck prisma.sh
