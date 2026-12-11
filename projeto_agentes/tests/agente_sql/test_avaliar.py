@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "agente_sql"))
 
 from avaliar import carregar_casos, comparar, faltando, fatos_da_resposta  # noqa: E402
 
@@ -36,7 +36,7 @@ class ComparadorTest(unittest.TestCase):
         self.assertFalse(comparar("R$ 46.245,50.", "R$ 45.107,07."))
 
     def test_casos_do_benchmark_sao_validos(self):
-        casos = carregar_casos(Path(__file__).resolve().parent / "benchmark" / "casos.jsonl")
+        casos = carregar_casos(Path(__file__).resolve().parents[2] / "agente_sql" / "benchmark" / "casos.jsonl")
         self.assertGreaterEqual(len(casos), 40)
         self.assertEqual(len({c["pergunta"] for c in casos}), len(casos))
         for c in casos:

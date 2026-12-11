@@ -33,26 +33,17 @@ jobs:
       - name: Verificar o código (pyflakes)
         run: |
           cd projeto_agentes
-          python -m pyflakes orquestrador especialista indicadores consultas comum tests docs/gerar_diagramas.py
-          python -m pyflakes ../agente-sql/*.py
+          python -m pyflakes orquestrador especialista indicadores consultas comum agente_sql tests ../docs/gerar_diagramas.py
 
       - name: Verificar o prisma.sh (shellcheck)
-        run: shellcheck projeto_agentes/prisma.sh
+        run: shellcheck prisma.sh
 
       - name: Diagramas em dia com o código
         run: |
-          cd projeto_agentes
           python docs/gerar_diagramas.py > /dev/null
           git diff --exit-code docs/ || (echo "Rode python docs/gerar_diagramas.py e faça commit dos SVGs." && exit 1)
 
-      - name: Testes dos agentes (projeto_agentes)
+      - name: Testes dos agentes e do agente-sql (projeto_agentes/tests)
         run: |
           cd projeto_agentes
-          python -m pytest -q
-
-      - name: Testes do agente-sql
-        env:
-          PRISMA_ENV_FILE: /nao-existe.env
-        run: |
-          cd agente-sql
           python -m pytest -q

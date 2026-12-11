@@ -78,7 +78,7 @@ def test_chamada_ao_llm_com_tokens_e_resumo_com_custo(registro, monkeypatch):
 
 
 def test_resumo_inclui_metricas_do_agente_sql(registro, tmp_path, monkeypatch):
-    pasta = tmp_path / "repo" / "agente-sql"
+    pasta = tmp_path / "repo" / "projeto_agentes" / "agente_sql"
     pasta.mkdir(parents=True)
     with sqlite3.connect(pasta / "metricas.db") as con:
         con.execute("CREATE TABLE operacoes (componente, iniciado_em, duracao_ms, resultado, tokens_entrada, tokens_saida)")

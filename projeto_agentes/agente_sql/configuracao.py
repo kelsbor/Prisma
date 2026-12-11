@@ -32,7 +32,7 @@ def _ler_env(arquivo: Path) -> dict:
 
 def carregar() -> dict:
     arquivo_json = PASTA / "config.json"
-    env_file = Path(os.getenv("PRISMA_ENV_FILE") or PASTA.parent / "projeto_agentes" / ".env").expanduser()
+    env_file = Path(os.getenv("PRISMA_ENV_FILE") or PASTA.parent / ".env").expanduser()
     env = {**_ler_env(env_file), **{k: v for k, v in os.environ.items() if v}}   # o ambiente tem prioridade
     pasta_dados = Path(env.get("PRISMA_DIR") or Path.home() / ".prisma").expanduser()
     banco = Path(env.get("PRISMA_APP_DB") or pasta_dados / "app" / "prisma.db").expanduser()

@@ -2,7 +2,7 @@
 
 - Especialista e Indicadores: pelo comum/cliente_mcp.py (HTTP se ESPECIALISTA_URL / INDICADORES_URL
   estiverem definidas, como no prisma.sh; senão sobe o agente por stdio).
-- agente-sql: sobe ../agente-sql/servidor_mcp.py por stdio (ele não tem modo HTTP), com o mesmo .env.
+- agente-sql: sobe agente_sql/servidor_mcp.py por stdio (ele não tem modo HTTP), com o mesmo .env.
 
 Cada chamada devolve um Resultado com:
 - texto: a resposta do agente;
@@ -26,7 +26,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from comum.cliente_mcp import ClienteMCP, conectar
 from comum.config import RAIZ, log
 
-SQL_DIR = Path(os.getenv("PRISMA_SQL_DIR") or RAIZ.parent / "agente-sql").expanduser().resolve()
+SQL_DIR = Path(os.getenv("PRISMA_SQL_DIR") or RAIZ / "agente_sql").expanduser().resolve()
 TIMEOUT_AGENTE_S = float(os.getenv("PRISMA_TIMEOUT_AGENTE_S") or "120")
 
 NOMES = {"dados": "agente-sql", "conceitos": "Especialista", "indicadores": "Indicadores"}

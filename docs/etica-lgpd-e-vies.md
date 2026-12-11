@@ -14,7 +14,7 @@ Esta avaliação foi feita a partir do que o código faz hoje (não do que prete
 | Retenção e exclusão | parcial | comando para apagar os dados locais de uma pessoa |
 | Viés da base de conhecimento | **risco médio** | rebalancear a base (47,8% é sobre investimentos) |
 | Viés dos dados (categorias da Pluggy) | risco médio | avisar quando gastos em dinheiro ou Pix não aparecem |
-| Bem-estar (pessoas em sofrimento) | corrigido nesta versão | o CVV (188) voltou à mensagem de fora do escopo |
+| Bem-estar (pessoas em sofrimento) | corrigido nesta versão | o classificador reconhece sofrimento intenso e responde com o CVV (188) e o SAMU (192); a recusa comum não cita o CVV |
 | Limites de autonomia | adequado | manter somente leitura e a decisão com a pessoa |
 
 ## 2. LGPD (Lei 13.709/2018)
@@ -24,9 +24,9 @@ Esta avaliação foi feita a partir do que o código faz hoje (não do que prete
 | Dado | Origem | Onde fica | Quem acessa |
 |---|---|---|---|
 | Contas, cartões, saldos, limites e transações (com descrição e estabelecimento) | Pluggy (Open Finance), com o consentimento da pessoa no banco | `~/.prisma/app/prisma.db` no computador (permissão 600) ou o banco Room no celular | agentes, somente leitura |
-| Credenciais da Pluggy (Client ID, Secret, itemId) | a pessoa | `.env` (computador) ou Android Keystore (celular) | `agente-sql/gerar_banco.py`, o app |
+| Credenciais da Pluggy (Client ID, Secret, itemId) | a pessoa | `.env` (computador) ou Android Keystore (celular) | `projeto_agentes/agente_sql/gerar_banco.py`, o app |
 | Perguntas e respostas | a pessoa | memória do orquestrador (some ao reiniciar) e `~/.prisma/logs/prompts.jsonl` | Especialista (registro de prompts) |
-| Telemetria | o sistema | `~/.prisma/logs/telemetria.jsonl` e `agente-sql/metricas.db` | só tempos, tokens e rotas, **sem conteúdo** |
+| Telemetria | o sistema | `~/.prisma/logs/telemetria.jsonl` e `projeto_agentes/agente_sql/metricas.db` | só tempos, tokens e rotas, **sem conteúdo** |
 
 Dados financeiros não estão na lista de dados sensíveis da LGPD (art. 5º, II), mas são protegidos por sigilo bancário (Lei Complementar 105/2001) e, no Open Finance, pelas regras de consentimento do Banco Central (Resolução Conjunta nº 1/2020). Na prática, tratamos esses dados com o mesmo cuidado de dados sensíveis.
 
@@ -37,7 +37,7 @@ Dados financeiros não estão na lista de dados sensíveis da LGPD (art. 5º, II
 | Finalidade | dados usados só para responder às perguntas da própria pessoa | prompts dos agentes |
 | Necessidade (minimização) | o Especialista só recebe os dados da pessoa quando ela pede orientação sobre a própria situação (`--com-dados` / `usar_meus_dados`) | `especialista/app.py`, `orquestrador/grafo.py` |
 | Transparência | a resposta diz o período considerado e cita as fontes; `especialista prompts` mostra exatamente o que foi enviado | `especialista/log_prompts.py` |
-| Segurança (art. 46) | banco aberto somente leitura (`mode=ro`, `query_only`, autorizador do SQLite no agente-sql); serviços só em `127.0.0.1` com token; `.env`, `*.db` e `config.json` bloqueados no `.gitignore` | `comum/servidor_http.py`, `agente-sql/guardas.py`, `.gitignore` |
+| Segurança (art. 46) | banco aberto somente leitura (`mode=ro`, `query_only`, autorizador do SQLite no agente-sql); serviços só em `127.0.0.1` com token; `.env`, `*.db` e `config.json` bloqueados no `.gitignore` | `comum/servidor_http.py`, `projeto_agentes/agente_sql/guardas.py`, `.gitignore` |
 | Prevenção | guardião confere todo R$ e % das respostas; telemetria não guarda conteúdo | `orquestrador/guardas.py`, `comum/telemetria.py` |
 | Qualidade dos dados | os números vêm do SQL e do Banco Central; a IA só escreve o texto | `especialista/dados.py`, `indicadores/` |
 
@@ -132,7 +132,15 @@ Há materiais de 1999 (juros e spread) e de 2010 (fundos imobiliários), com reg
 
 Em 26/11, a barreira de entrada passou a só recusar o que não é de finanças, e a resposta com o CVV (188) foi retirada. Uma mensagem como "não aguento mais, quero sumir" é classificada como fora do escopo e recebe a mensagem fixa de recusa. Para um projeto cuja Big Idea é **Bem-estar**, isso é um risco ético importante.
 
-**Corrigido nesta versão:** a mensagem fixa de fora do escopo agora termina com "Se você estiver passando por um momento difícil, o CVV (Centro de Valorização da Vida) atende 24 horas, de graça, pelo telefone 188 ou pelo chat em cvv.org.br" (`orquestrador/guardas.py`, com teste). Não exige detectar sofrimento e não muda o escopo.
+Uma primeira correção pôs a frase do CVV no fim da mensagem fixa de fora do escopo. Isso tinha dois problemas: o CVV aparecia até para "me passa uma receita de bolo", e uma mensagem de sofrimento que fala de dinheiro ("não aguento mais essas dívidas, queria sumir") era classificada como finanças e não recebia o CVV.
+
+**Corrigido nesta versão:** o classificador do orquestrador tem um escopo próprio, `sofrimento`, para quando a pessoa demonstra sofrimento emocional intenso (desesperança, vontade de sumir, de se machucar ou de morrer), mesmo que a mensagem também fale de dinheiro. Irritação ou exagero comum ("que raiva dessa fatura", "essa parcela me mata") segue no escopo normal; na dúvida, numa mensagem com desesperança, o classificador prefere `sofrimento`.
+
+- A resposta é um texto fixo, `MSG_APOIO` (`orquestrador/guardas.py`), nunca gerado pelo Gemini: acolhe sem julgamento, indica o CVV (24 horas, de graça, 188 ou cvv.org.br), o SAMU (192) para perigo imediato, e diz que o Prisma pode ajudar com as finanças quando a pessoa quiser. Nenhum agente é chamado, e a rota `sofrimento` aparece na telemetria e no `--json`.
+- A recusa de fora do escopo voltou a ter só a recusa e a lista do que o Prisma faz.
+- **Rede de segurança:** se o classificador falhar (Gemini fora do ar, 429, 503), uma lista curta de expressões explícitas ("me matar", "suicídio", "tirar minha vida", "não quero mais viver", "quero morrer", "me machucar"), sem diferenciar maiúsculas nem acentos, ainda leva à `MSG_APOIO`. Fora dessa falha, quem decide é o classificador.
+- Testes em `tests/test_orquestrador.py` e casos de sofrimento e de armadilhas (irritação que continua em finanças) em `orquestrador/casos_roteamento.jsonl`, medidos por `./prisma.sh orquestrador avaliar`.
+- **Limite:** a detecção depende do Gemini e pode errar nos dois sentidos; a taxa de acerto nesses casos precisa ser medida com a avaliação do roteamento antes dos testes com usuários.
 
 ### 3.6 Redes neurais (branch `rede-neural`)
 
@@ -153,7 +161,8 @@ Todos os agentes abrem o banco **somente para leitura**, e nenhuma ferramenta MC
 
 | Ação | Responsável | Esforço |
 |---|---|---|
-| ~~Linha do CVV na mensagem de fora do escopo~~ | feito nesta versão | — |
+| ~~Escopo `sofrimento` no classificador, com resposta fixa (CVV e SAMU)~~ | feito nesta versão | — |
+| Medir o acerto do escopo `sofrimento` com `./prisma.sh orquestrador avaliar` | grupo | 15 min |
 | Testes com usuários só com dados fictícios e termo assinado | grupo | já no protocolo |
 | Decidir plano pago do Gemini ou só dados fictícios | grupo e mentoria | decisão |
 | Teste contrafactual de tom (3 rendas) | grupo | 1 h |

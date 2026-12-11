@@ -1,0 +1,62 @@
+{
+  "servers": {
+    "prisma-orquestrador": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "args": [
+        "-m",
+        "orquestrador"
+      ],
+      "cwd": "${workspaceFolder}/projeto_agentes",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+      }
+    },
+    "prisma-especialista": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "args": [
+        "-m",
+        "especialista"
+      ],
+      "cwd": "${workspaceFolder}/projeto_agentes",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+      }
+    },
+    "prisma-indicadores": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "args": [
+        "-m",
+        "indicadores"
+      ],
+      "cwd": "${workspaceFolder}/projeto_agentes",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+      }
+    },
+    "prisma-consultas": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "args": [
+        "-m",
+        "consultas"
+      ],
+      "cwd": "${workspaceFolder}/projeto_agentes",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/projeto_agentes"
+      }
+    },
+    "prisma-agente-sql": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/projeto_agentes/.venv/bin/python",
+      "args": [
+        "${workspaceFolder}/projeto_agentes/agente_sql/servidor_mcp.py"
+      ],
+      "env": {
+        "PRISMA_ENV_FILE": "${workspaceFolder}/projeto_agentes/.env"
+      }
+    }
+  }
+}

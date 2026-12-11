@@ -67,10 +67,10 @@ O mesmo agente, exposto como a ferramenta `consultar_financas(pergunta)` para um
 (CrewAI, LangGraph), o Claude Desktop/Code ou o VS Code:
 
 ```
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt      (Linux/Mac: .venv/bin/pip)
-.venv\Scripts\python servidor_mcp.py
+..\.venv\Scripts\python servidor_mcp.py      (Linux/Mac: ../.venv/bin/python servidor_mcp.py)
 ```
+
+O `.venv` é o de `projeto_agentes/` (criado pelo `./prisma.sh iniciar`, com o `mcp` do `requirements.txt`).
 
 A ferramenta devolve `resposta` (texto), `sql` (consulta executada) e `dados` (linhas do banco).
 Em caso de falha do Gemini, devolve `erro`. Os logs (`[SQL]`, `[Resultado]`) vão para o stderr,
@@ -82,8 +82,8 @@ Exemplo de configuração num cliente MCP (ajuste os caminhos):
 {
   "mcpServers": {
     "agente-sql": {
-      "command": "C:/caminho/agente-sql/.venv/Scripts/python.exe",
-      "args": ["C:/caminho/agente-sql/servidor_mcp.py"]
+      "command": "C:/caminho/Prisma/projeto_agentes/.venv/Scripts/python.exe",
+      "args": ["C:/caminho/Prisma/projeto_agentes/agente_sql/servidor_mcp.py"]
     }
   }
 }
@@ -93,7 +93,7 @@ Exemplo de configuração num cliente MCP (ajuste os caminhos):
 
 ### Preparar o benchmark
 
-Execute os comandos a partir de `agente-sql/`. O Python precisa ser 3.11 ou superior, e o `.env`
+Execute os comandos a partir de `projeto_agentes/agente_sql/`. O Python precisa ser 3.11 ou superior, e o `.env`
 deve conter a chave Gemini (`GOOGLE_API_KEY`), o modelo (`GEMINI_MODEL`) e o banco (`PRISMA_APP_DB`).
 Não compartilhe esse arquivo.
 
@@ -125,7 +125,7 @@ python avaliar.py --hoje 2026-11-25 --mostrar-respostas   # mostra a resposta do
 python avaliar.py --casos outro.jsonl --hoje AAAA-MM-DD   # outro conjunto ou outra data
 ```
 
-O CSV antigo (`../projeto_agentes/perguntas_respostas_prisma(in).csv`) ainda é aceito com `--csv`, também
+O CSV antigo (`../perguntas_respostas_prisma(in).csv`) ainda é aceito com `--csv`, também
 comparando por inclusão. Ele mistura parcelas futuras com gastos e não tem período nas perguntas, então
 não serve como referência de acerto.
 
