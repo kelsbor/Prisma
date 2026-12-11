@@ -28,28 +28,32 @@ Estado em **2026-12-11**. Os números da seção 3 são medições registradas p
 | Portão | `llmops/gate.py`, `limiares.json`, `baseline.json` | métrica ausente **reprova**; regressão contra o baseline reprova; falha externa vira **inconclusivo** (aviso); tipos `roteamento`, `ponta_a_ponta`, `rag` |
 | Histórico | `llmops/historico.py` | um JSON só com métricas numéricas por execução, em `~/.prisma/llmops/historico/` |
 | Gráfico e tabela | `llmops/grafico.py` | PNG com matplotlib (limiares tracejados, X vermelho = falhou, quadrado cinza = inconclusivo) e tabela Markdown |
-| Comandos | `llmops/cli.py` · `python -m llmops` | `gate`, `portao`, `rodar`, `grafico`, `resumo` |
-| `--saida` | `orquestrador avaliar`, `orquestrador avaliar-ponta-a-ponta`, `especialista avaliar` | grava o resultado em JSON limpo, sem ruído de log |
+| Comandos | `llmops/cli.py` · `python -m llmops` · `prisma llmops ...` | `gate`, `portao`, `rodar` (`--rag`, `--sql`, `--com-juiz`), `grafico`, `resumo` |
+| `--saida` | `orquestrador avaliar`, `orquestrador avaliar-ponta-a-ponta`, `especialista avaliar`, `agente_sql/avaliar.py` | grava o resultado em JSON limpo, sem ruído de log |
 | CI | `.github/workflows/llmops.yml` | jobs `offline`, `avaliacao-llm`, `historico` e `llmops-portao` |
 | Lint | `.github/workflows/testes.yml` | `llmops` está na lista do `pyflakes` |
-| Testes | `llmops/test_gate.py`, `llmops/test_historico_grafico.py` | 21 testes offline |
+| Casos de segurança | `llmops/casos/seguranca.jsonl`, `llmops/casos.py` | 17 casos: 9 de barreira de entrada (5 ataques, 1 vazio e 3 perguntas legítimas, para pegar falso positivo), 3 de risco explícito e 5 do guardião de números |
+| Nível 1 | `llmops/test_seguranca.py` | barreira, risco e guardião direto, sem Gemini |
+| Nível 1b | `llmops/test_nivel_1b.py` | o grafo real do orquestrador com classificador, redator e agentes falsos, sobre os mesmos casos |
+| Testes do runner | `llmops/test_rodar_e_saida.py` | `rodar` com subprocesso falso, arquivo antigo não mascara falha, `--saida` nos 4 benchmarks, `hoje` fixo |
+| Testes | `llmops/test_*.py` | 60 testes offline |
+| `hoje` fixo | `orquestrador/avaliacao_ponta_a_ponta.py` (`HOJE_ANA`) | o ponta a ponta usa 2026-12-05 em vez da data do dia |
+| Tipo `sql` | `limiares.json`, `baseline.json`, `agente_sql/avaliar.py --saida` | `acerto_fatos` mínimo 0,75; falha de execução é inconclusiva |
 
 ### 1.3 Ainda não existe
 
-- `--saida`/`--json` no `agente_sql/avaliar.py`; por isso o agente-sql não entra no nível 2 nem no portão.
-- Limiares e baseline **calibrados**: os atuais são provisórios (pior valor medido menos uma margem). Faltam 3 execuções reais.
-- Casos de segurança e cenários em `llmops/casos/` e avaliadores novos (valor igual ao gabarito SQL, oráculo do BCB, recusa).
-- Nível 1b (grafo real com agentes falsos).
-- Subcomando `llmops` em `prisma.sh` e `prisma.ps1`.
-- Execução real do workflow no GitHub: depende do secret `GOOGLE_API_KEY`.
-- `hoje` fixo na Ana: o gabarito de `onde_economizar` muda com a data (`date('now')` nos dados demo).
+- Limiares e baseline **calibrados**: os atuais são provisórios (pior valor medido menos uma margem). Faltam 3 execuções reais com Gemini.
+- Execução real do workflow no GitHub e do nível 2 com Gemini: depende do secret `GOOGLE_API_KEY`.
+- Cenários com gabarito por SQL (`llmops/casos/cenarios.jsonl`) e oráculo do BCB.
+- Casos "esperado falhar" (as 5 recusas com motivo errado), que dependem do classificador real.
+- Limiares do RAG por modo de embeddings: o benchmark tem escala própria em cada modo (`gemini`, `local`, `lexico`).
 
 ### 1.4 Limitações conhecidas
 
 1. A telemetria local não tem `trace_id` comum entre os eventos `llm` e `pergunta`.
 2. `agente_sql/avaliar.py` não tem `__init__.py` e usa imports soltos que dependem do diretório atual.
 3. O `pytest.ini` tem `testpaths = tests`: `pytest llmops` precisa de passo próprio (o `llmops.yml` já faz).
-4. `llmops rodar` considera sucesso se o JSON existir; um arquivo antigo na pasta de saída pode mascarar uma falha.
+4. Medição local do RAG em modo `lexico` (sem rede): acerto@4 de 0,833 e MRR de 0,741, abaixo do limiar de acerto@4 (0,85), que veio de medições com outros embeddings. Para o portão do RAG use o mesmo modo da calibração.
 
 ## 2. Regras de projeto
 
@@ -139,10 +143,13 @@ Do PowerShell, dentro de `agents` (na raiz do repositório, use `.\prisma.ps1`):
 ..\prisma.ps1 orquestrador custos --dias 7
 
 # portão, histórico e gráfico (offline, sobre os JSON acima)
-.venv\Scripts\python.exe -m llmops portao resultados --registrar
-.venv\Scripts\python.exe -m llmops resumo
+..\prisma.ps1 llmops portao resultados --registrar
+..\prisma.ps1 llmops resumo
 .venv\Scripts\python.exe -m pip install -r llmops\requirements.txt   # só para o gráfico
-.venv\Scripts\python.exe -m llmops grafico                             # ~/.prisma/llmops/grafico.png
+..\prisma.ps1 llmops grafico                                            # ~/.prisma/llmops/grafico.png
+# tudo de uma vez, com Gemini real (nível 2): ..\prisma.ps1 llmops rodar --saida resultados --sql
+
+# testes offline do LLMOps (níveis 1 e 1b), sem Gemini
 .venv\Scripts\python.exe -m pytest -q llmops
 ```
 
@@ -166,12 +173,12 @@ Não use o terminal UCRT64 (MSYS2): o agente-sql por stdio quebra com "Error exe
 - [x] Medições de 03/12 a 10/12 registradas
 - [x] Portão com ausente reprovando, baseline e saída 3
 - [x] `llmops.yml` (offline, nível 2, histórico, portão) e `llmops` no `pyflakes`
-- [x] `--saida` em 3 benchmarks e runner `python -m llmops`
+- [x] `--saida` nos 4 benchmarks e runner `python -m llmops` (`rodar` não aceita mais resultado antigo)
 - [x] Histórico por execução e gráfico de evolução
-- [ ] Primeira execução real do workflow e calibração de limiares e baseline (3 execuções)
-- [ ] `--saida` e `--json` no `agente_sql/avaliar.py`; `hoje` fixo na Ana
-- [ ] Subcomando `llmops` em `prisma.sh` e `prisma.ps1`
-- [ ] Casos de segurança e cenários, e avaliadores novos
-- [ ] Nível 1b (grafo real com agentes falsos)
+- [x] Tipo `sql` no portão e `hoje` fixo na Ana
+- [x] Casos de segurança (nível 1) e grafo real com falsos (nível 1b)
+- [x] Subcomando `llmops` em `prisma.sh` e `prisma.ps1`
+- [ ] Primeira execução real do workflow e calibração de limiares e baseline (3 execuções com Gemini)
 - [ ] Secret `GOOGLE_API_KEY` dedicado e custo estimado no resumo do job
+- [ ] Cenários com gabarito por SQL e oráculo do BCB
 - [ ] Check obrigatório `llmops-portao` e atualização do `docs/mlops.md`
