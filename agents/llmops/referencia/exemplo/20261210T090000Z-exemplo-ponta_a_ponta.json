@@ -1,0 +1,14 @@
+{
+  "versao": 1,
+  "quando": "2026-12-10T09:00:00Z",
+  "sha": "exemplo",
+  "branch": "exemplo",
+  "nivel": "ilustrativo",
+  "tipo": "ponta_a_ponta",
+  "status": "aprovado",
+  "metricas": {
+    "cobertura_fatos": 0.92,
+    "acuracia_destinos": 0.95,
+    "latencia_p95_ms": 28000
+  }
+}

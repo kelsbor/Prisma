@@ -95,7 +95,7 @@ def desenhar(args) -> int:
     if not regs:
         print("Sem histórico para desenhar.", file=sys.stderr)
         return 1
-    print(f"Gráfico: {grafico.gerar(regs, _limiares(args.limiares), args.saida)}")
+    print(f"Gráfico: {grafico.gerar(regs, _limiares(args.limiares), args.saida, args.aviso)}")
     return 0
 
 
@@ -137,6 +137,7 @@ def main(argv: list[str]) -> int:
     g.add_argument("--limiares", type=Path, default=gate.LIMIARES)
     g.add_argument("--saida", type=Path, default=historico.pasta_padrao().parent / "grafico.png")
     g.add_argument("--ultimas", type=int, default=30)
+    g.add_argument("--aviso", default=None, help="marca d'água no gráfico (use em exemplos com dados fictícios)")
     g.set_defaults(func=desenhar)
 
     t = sub.add_parser("resumo", help="tabela Markdown das últimas execuções")

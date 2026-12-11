@@ -27,7 +27,7 @@ Estado em **2026-12-11**. Os números da seção 3 são medições registradas p
 |---|---|---|
 | Portão | `llmops/gate.py`, `limiares.json`, `baseline.json` | métrica ausente **reprova**; regressão contra o baseline reprova; falha externa vira **inconclusivo** (aviso); tipos `roteamento`, `ponta_a_ponta`, `rag` |
 | Histórico | `llmops/historico.py` | um JSON só com métricas numéricas por execução, em `~/.prisma/llmops/historico/` |
-| Gráfico e tabela | `llmops/grafico.py`, `llmops/referencia/` | PNG com matplotlib (limiares tracejados, X vermelho = falhou, quadrado cinza = inconclusivo) e tabela Markdown |
+| Gráfico e tabela | `llmops/grafico.py` (opção `--aviso` para marca d'água), `llmops/referencia/` | PNG com matplotlib (limiares tracejados, X vermelho = falhou, quadrado cinza = inconclusivo) e tabela Markdown |
 | Comandos | `llmops/cli.py` · `python -m llmops` · `prisma llmops ...` | `gate`, `portao`, `rodar` (`--rag`, `--sql`, `--com-juiz`), `grafico`, `resumo` |
 | `--saida` | `orquestrador avaliar`, `orquestrador avaliar-ponta-a-ponta`, `especialista avaliar`, `agente_sql/avaliar.py` | grava o resultado em JSON limpo, sem ruído de log |
 | CI | `.github/workflows/llmops.yml` | jobs `offline`, `avaliacao-llm`, `historico` e `llmops-portao` |
@@ -173,6 +173,21 @@ O gráfico mostra, execução após execução, se a qualidade dos agentes está
 ![Gráfico de referência: medições de 03/12 e 09/12](referencia/grafico-linha-de-base.png)
 
 *Gráfico de referência (`llmops/referencia/grafico-linha-de-base.png`): são as medições já registradas pela equipe em 03/12 e 09/12 (seção 3). Cada métrica tem **um ponto só**, então ele serve como ponto de partida: as próximas execuções devem ser comparadas com ele. Os JSON de origem estão em `llmops/referencia/` e o gráfico se refaz com `python -m llmops grafico --historico llmops/referencia --saida llmops/referencia/grafico-linha-de-base.png`.*
+
+### Exemplo ilustrativo (dados fictícios)
+
+O gráfico de referência acima só tem aprovações e um ponto por métrica. Para mostrar **como ficam as linhas, os X vermelhos e os quadrados cinzas** quando há várias execuções, o repositório traz um exemplo com **dados fictícios**, marcado com a marca d'água "EXEMPLO · DADOS FICTÍCIOS":
+
+![Exemplo ilustrativo com dados fictícios](referencia/grafico-exemplo-ilustrativo.png)
+
+*`llmops/referencia/grafico-exemplo-ilustrativo.png`. Os valores **não são medições**: foram inventados só para ilustrar a leitura. Os JSON de origem estão em `llmops/referencia/exemplo/` (`sha: exemplo`, `nivel: ilustrativo`) e ficam numa subpasta para nunca se misturarem ao histórico real. Para refazer: `python -m llmops grafico --historico llmops/referencia/exemplo --saida llmops/referencia/grafico-exemplo-ilustrativo.png --aviso "EXEMPLO · DADOS FICTÍCIOS"`.*
+
+No exemplo:
+
+- **03/12 → 10/12 no ponta a ponta:** `cobertura_fatos` e `acuracia_destinos` sobem e se afastam do tracejado. É a tendência desejada.
+- **09/12 no roteamento:** os dois **X vermelhos** marcam uma execução reprovada (métricas abaixo do limiar). No painel de latência, o mesmo dia estoura o limiar de 30 000 ms.
+- **10/12 no roteamento:** o **quadrado cinza** é uma execução inconclusiva (por exemplo, erro 429 do Gemini): o valor aparece, mas não conta como aprovação nem como reprovação.
+- O espaçamento entre pontos é igual, embora entre 05/12 e 09/12 tenham passado 4 dias.
 
 **Como o gráfico é organizado**
 

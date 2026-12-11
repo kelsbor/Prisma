@@ -27,7 +27,9 @@ def metricas_do_tipo(registros: list[dict], limiares: dict, tipo: str) -> list[s
     return [n for n in nomes if series(registros, tipo, n)]
 
 
-def gerar(registros: list[dict], limiares: dict, saida: Path) -> Path:
+def gerar(registros: list[dict], limiares: dict, saida: Path, aviso: str | None = None) -> Path:
+    """`aviso` (opcional) vira uma marca d'água diagonal: use em gráficos de exemplo, para ninguém confundir
+    com medições reais."""
     if not registros:
         raise ValueError("Sem histórico para desenhar.")
     import matplotlib
@@ -70,6 +72,9 @@ def gerar(registros: list[dict], limiares: dict, saida: Path) -> Path:
     fig.suptitle("Prisma · evolução das métricas de LLMOps (tracejado = limiar; X vermelho = falhou; "
                  "quadrado cinza = inconclusivo)", fontsize=10)
     fig.tight_layout(rect=(0, 0, 1, 0.96))
+    if aviso:
+        fig.text(0.5, 0.5, aviso, fontsize=46, color="gray", alpha=0.18, rotation=25, ha="center", va="center",
+                 fontweight="bold")
     saida = Path(saida)
     saida.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(saida, dpi=120)

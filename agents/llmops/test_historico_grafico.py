@@ -57,6 +57,8 @@ def test_grafico_gera_png(tmp_path):
     regs = [reg(3, 0.8), reg(4, 0.9, codigo=1), reg(5, 0.85, codigo=3)]
     png = grafico.gerar(regs, LIM, tmp_path / "g.png")
     assert png.exists() and png.read_bytes()[:4] == b"\x89PNG"
+    com_aviso = grafico.gerar(regs, LIM, tmp_path / "aviso.png", aviso="EXEMPLO")
+    assert com_aviso.read_bytes()[:4] == b"\x89PNG" and com_aviso.read_bytes() != png.read_bytes()
     with pytest.raises(ValueError):
         grafico.gerar([], LIM, tmp_path / "vazio.png")
 
