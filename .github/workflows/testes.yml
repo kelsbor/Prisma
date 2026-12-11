@@ -23,36 +23,44 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: projeto_agentes/requirements.txt
+          cache-dependency-path: agents/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-app/package-lock.json
 
       - name: Instalar dependências
         run: |
           python -m pip install --upgrade pip
-          pip install -r projeto_agentes/requirements.txt pyflakes
+          pip install -r agents/requirements.txt pyflakes
 
       - name: Verificar o código (pyflakes)
         run: |
-          cd projeto_agentes
-          python -m pyflakes orquestrador especialista indicadores consultas comum tests docs/gerar_diagramas.py
-          python -m pyflakes ../agente-sql/*.py
+          cd agents
+          python -m pyflakes orquestrador especialista indicadores consultas comum agente_sql web tests ../docs/gerar_diagramas.py
 
       - name: Verificar o prisma.sh (shellcheck)
-        run: shellcheck projeto_agentes/prisma.sh
+        run: shellcheck prisma.sh
 
       - name: Diagramas em dia com o código
         run: |
-          cd projeto_agentes
           python docs/gerar_diagramas.py > /dev/null
           git diff --exit-code docs/ || (echo "Rode python docs/gerar_diagramas.py e faça commit dos SVGs." && exit 1)
 
-      - name: Testes dos agentes (projeto_agentes)
+      - name: Testes dos agentes e do agente-sql (agents/tests)
         run: |
-          cd projeto_agentes
+          cd agents
           python -m pytest -q
 
-      - name: Testes do agente-sql
+      - name: Testes da API Web
         env:
-          PRISMA_ENV_FILE: /nao-existe.env
+          PYTHONPATH: ${{ github.workspace }}/agents
+        run: python -m pytest -q web-app/tests
+
+      - name: Verificar a interface Web
         run: |
-          cd agente-sql
-          python -m pytest -q
+          npm --prefix web-app ci
+          npm --prefix web-app run lint
+          npm --prefix web-app run build

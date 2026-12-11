@@ -22,7 +22,7 @@ mudança no código, prompt, modelo ou base
    ├─ avaliações (antes de aceitar mudanças de prompt, modelo ou base; usam o Gemini):
    │     ./prisma.sh orquestrador avaliar          roteamento: escopo e agentes (24 casos)
    │     ./prisma.sh especialista avaliar          busca da RAG: acerto e MRR (22 perguntas)
-   │     cd ../agente-sql && python avaliar.py     SQL: fatos esperados na resposta (44 casos)
+   │     cd agents/agente_sql && python avaliar.py  SQL: fatos esperados na resposta (44 casos)
    │
    └─ operação (o tempo todo):
          ./prisma.sh orquestrador custos           latência p50/p95 por etapa, tokens, custo, guardião
@@ -38,7 +38,7 @@ Arquivo: `.github/workflows/testes.yml`. Roda em todo push e pull request na `de
 2. `pyflakes` em todos os módulos e no agente-sql;
 3. `shellcheck` no `prisma.sh`;
 4. confere que os diagramas (`docs/*.svg`) estão iguais aos gerados pelo código;
-5. 49 testes de `projeto_agentes` e 22 do `agente-sql`.
+5. 49 testes de `agents` e 22 do `agente-sql`.
 
 O CI não usa segredos nem internet além do `pip`: bancos descartáveis, embeddings falsos e Gemini falso. O resultado aparece na aba **Actions** do GitHub e no pull request.
 
@@ -48,7 +48,7 @@ O CI não usa segredos nem internet além do `pip`: bancos descartáveis, embedd
 |---|---|---|---|---|
 | Roteamento do orquestrador | escopo, destinos e uso dos dados da pessoa | 24 (`orquestrador/casos_roteamento.jsonl`) | a medir com a chave do Gemini | `./prisma.sh orquestrador avaliar` |
 | Busca do Especialista | material certo no 1º trecho e entre os 4; MRR; nota mínima sugerida | 22 (`especialista/perguntas_teste.jsonl`) | modo `lexico`: 67% / 83%, MRR 0,74 | `./prisma.sh especialista avaliar` |
-| SQL do agente-sql | todos os fatos esperados na resposta, com gabarito gerado por SQL | 44 (`agente-sql/benchmark/casos.jsonl`) | 37/44 (84%) | `python avaliar.py --hoje 2026-11-25` |
+| SQL do agente-sql | todos os fatos esperados na resposta, com gabarito gerado por SQL | 44 (`agents/agente_sql/benchmark/casos.jsonl`) | 37/44 (84%) | `python avaliar.py --hoje 2026-11-25` |
 | Guardião (em produção) | respostas com número não fundamentado, descartadas | toda pergunta | em `orquestrador custos` | automático |
 | Orquestrador ponta a ponta | rota/destinos, agentes, fatos, fontes e juiz de relevância/utilidade | 9 casos de demo; opcionalmente 25 com o banco mock local | a medir em cada execução | `./prisma.sh orquestrador avaliar-ponta-a-ponta` |
 
@@ -60,7 +60,7 @@ Por padrão, o benchmark ponta a ponta usa o cenário sintético da Ana em um ba
 ./prisma.sh orquestrador avaliar-ponta-a-ponta --banco-mock
 ```
 
-Esse modo cria um snapshot temporário de `agente-sql/prisma.db`, calcula as referências dos 9 casos originais e acrescenta 16 perguntas do `agente-sql/benchmark/casos.jsonl`, executando novamente seus SQLs de referência sobre o snapshot. O CSV legado não é usado. O banco original não é alterado; o snapshot e o cache do Banco Central são apagados ao fim. Use `--banco-mock` somente se esse arquivo contiver dados inteiramente sintéticos: com Arize AX habilitado, inputs, outputs e referências são enviados ao Dataset/Experiment, e as perguntas/respostas também são enviadas ao Gemini para avaliação. `--sem-juiz` desativa as chamadas do juiz sem desativar as chamadas do agente ao Gemini.
+Esse modo cria um snapshot temporário de `agents/agente_sql/prisma.db`, calcula as referências dos 9 casos originais e acrescenta 16 perguntas do `agents/agente_sql/benchmark/casos.jsonl`, executando novamente seus SQLs de referência sobre o snapshot. O CSV legado não é usado. O banco original não é alterado; o snapshot e o cache do Banco Central são apagados ao fim. Use `--banco-mock` somente se esse arquivo contiver dados inteiramente sintéticos: com Arize AX habilitado, inputs, outputs e referências são enviados ao Dataset/Experiment, e as perguntas/respostas também são enviadas ao Gemini para avaliação. `--sem-juiz` desativa as chamadas do juiz sem desativar as chamadas do agente ao Gemini.
 
 O benchmark mede acurácia de rota/destinos, sucesso e latência por agente, cobertura de fatos/fontes, formato de citações, guardrail numérico e latência total. Com o juiz Gemini, também registra notas de 1 a 5 para relevância, completude, fundamentação, especificidade, clareza e segurança; são diagnósticas, não um gabarito determinístico nem critério isolado de aprovação.
 
@@ -75,7 +75,7 @@ Arquivo: `comum/telemetria.py`. Cada pergunta ao orquestrador e cada chamada ao 
 
 **Privacidade:** nunca entram a pergunta, a resposta ou dados financeiros, só tempos, contagens e o tamanho da pergunta. A conversa é identificada por um hash. Desligue com `PRISMA_TELEMETRIA=0`.
 
-O resumo junta essa telemetria com as métricas que o agente-sql já grava em `agente-sql/metricas.db`:
+O resumo junta essa telemetria com as métricas que o agente-sql já grava em `agents/agente_sql/metricas.db`:
 
 ```bash
 ./prisma.sh orquestrador custos            # Windows: .\prisma.ps1 orquestrador custos
@@ -105,7 +105,7 @@ Na UI do AX, abra **Datasets & Experiments**, selecione `prisma-orquestrador-e2e
 
 Esses scores não provam, sozinhos, correção financeira ou qualidade das fontes. `numeric_grounding_rate` mede somente se os números avaliados passaram pelo guardião, o check de citação mede formato, e o juiz é variável. Revise falhas e referências por exemplo e complemente com validação humana.
 
-Para contexto do fluxo, guardrails e métricas candidatas por agente, consulte [`projeto_agentes/docs/context.md`](../projeto_agentes/docs/context.md).
+Para contexto do fluxo, guardrails e métricas candidatas por agente, consulte [`docs/context.md`](context.md).
 
 ### Como ler
 

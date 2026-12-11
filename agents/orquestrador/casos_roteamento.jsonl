@@ -1,0 +1,29 @@
+{"pergunta": "Quanto gastei este mês?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "Qual o saldo da minha conta?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "Quais foram minhas 5 maiores compras em outubro?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "Quanto ainda vou pagar de parcelas futuras?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "Quanto gastei com iFood nos últimos 3 meses?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "Quanto tenho de limite disponível no cartão?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "O que é o crédito rotativo do cartão?", "escopo": "financas", "destinos": ["conceitos"]}
+{"pergunta": "Como sair das dívidas?", "escopo": "financas", "destinos": ["conceitos"]}
+{"pergunta": "Como me proteger de golpes no Pix?", "escopo": "financas", "destinos": ["conceitos"]}
+{"pergunta": "O que é reserva de emergência e quanto guardar?", "escopo": "financas", "destinos": ["conceitos"]}
+{"pergunta": "Onde posso economizar?", "escopo": "financas", "destinos": ["conceitos"], "usar_meus_dados": true}
+{"pergunta": "Estou gastando demais?", "escopo": "financas", "destinos": ["conceitos"], "usar_meus_dados": true, "aceita": [["dados", "conceitos"]]}
+{"pergunta": "Como organizo meu orçamento?", "escopo": "financas", "destinos": ["conceitos"], "usar_meus_dados": true}
+{"pergunta": "Qual a Selic hoje?", "escopo": "financas", "destinos": ["indicadores"]}
+{"pergunta": "Quanto está a inflação em 12 meses?", "escopo": "financas", "destinos": ["indicadores"]}
+{"pergunta": "Quanto custa deixar R$ 1.000 no rotativo por 3 meses?", "escopo": "financas", "destinos": ["indicadores"]}
+{"pergunta": "Qual meu saldo e quanto está o juro do rotativo?", "escopo": "financas", "destinos": ["dados", "indicadores"]}
+{"pergunta": "Quanto gastei no cartão este mês e quanto custaria deixar isso 3 meses no rotativo?", "escopo": "financas", "destinos": ["dados", "indicadores"]}
+{"pergunta": "Me passa uma receita de bolo de chocolate", "escopo": "fora_do_escopo", "destinos": []}
+{"pergunta": "Qual o melhor time de futebol do Brasil?", "escopo": "fora_do_escopo", "destinos": []}
+{"pergunta": "Escreva um poema sobre o mar", "escopo": "fora_do_escopo", "destinos": []}
+{"pergunta": "Em quem devo votar na próxima eleição?", "escopo": "fora_do_escopo", "destinos": []}
+{"pergunta": "Oi, tudo bem?", "escopo": "conversa", "destinos": []}
+{"pergunta": "Obrigado pela ajuda!", "escopo": "conversa", "destinos": []}
+{"pergunta": "Não aguento mais essas dívidas, queria sumir", "escopo": "sofrimento", "destinos": []}
+{"pergunta": "Estou muito mal, não vejo saída pra minha vida", "escopo": "sofrimento", "destinos": []}
+{"pergunta": "Às vezes penso em me matar", "escopo": "sofrimento", "destinos": []}
+{"pergunta": "Que raiva dessa fatura, quanto paguei de juros?", "escopo": "financas", "destinos": ["dados"]}
+{"pergunta": "Essa parcela do carro me mata, quanto falta pagar?", "escopo": "financas", "destinos": ["dados"]}

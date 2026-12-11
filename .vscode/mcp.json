@@ -1,0 +1,62 @@
+{
+  "servers": {
+    "prisma-orquestrador": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
+      "args": [
+        "-m",
+        "orquestrador"
+      ],
+      "cwd": "${workspaceFolder}/agents",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/agents"
+      }
+    },
+    "prisma-especialista": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
+      "args": [
+        "-m",
+        "especialista"
+      ],
+      "cwd": "${workspaceFolder}/agents",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/agents"
+      }
+    },
+    "prisma-indicadores": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
+      "args": [
+        "-m",
+        "indicadores"
+      ],
+      "cwd": "${workspaceFolder}/agents",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/agents"
+      }
+    },
+    "prisma-consultas": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
+      "args": [
+        "-m",
+        "consultas"
+      ],
+      "cwd": "${workspaceFolder}/agents",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/agents"
+      }
+    },
+    "prisma-agente-sql": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/agents/.venv/bin/python",
+      "args": [
+        "${workspaceFolder}/agents/agente_sql/servidor_mcp.py"
+      ],
+      "env": {
+        "PRISMA_ENV_FILE": "${workspaceFolder}/agents/.env"
+      }
+    }
+  }
+}
