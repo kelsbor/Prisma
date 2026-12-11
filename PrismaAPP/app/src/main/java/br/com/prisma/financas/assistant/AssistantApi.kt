@@ -3,6 +3,7 @@ package br.com.prisma.financas.assistant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.POST
 
@@ -13,7 +14,31 @@ interface AssistantApi {
 
     @POST("v1/responder")
     suspend fun responder(@Body body: ResponderRequest): ResponderResponse
+
+    /** Modo "agentes": a ponte do PC (projeto_agentes/ponte_app) repassa a mensagem ao orquestrador. */
+    @POST("v1/conversar")
+    suspend fun conversar(@Body body: ConversarRequest): ConversarResponse
+
+    /** Modo "agentes": cópia do banco do app, para os agentes responderem com os mesmos dados. */
+    @POST("v1/dados")
+    suspend fun enviarDados(@Body banco: RequestBody): EnviarDadosResponse
 }
+
+@Serializable
+data class EnviarDadosResponse(val ok: Boolean = false, val transacoes: Int = 0)
+
+@Serializable
+data class ConversarRequest(
+    val mensagem: String,
+    @SerialName("conversa_id") val conversaId: String,
+)
+
+@Serializable
+data class ConversarResponse(
+    val resposta: String,
+    val rota: String = "",
+    val destinos: List<String> = emptyList(),
+)
 
 @Serializable
 data class Turno(val pergunta: String, val sql: String? = null)

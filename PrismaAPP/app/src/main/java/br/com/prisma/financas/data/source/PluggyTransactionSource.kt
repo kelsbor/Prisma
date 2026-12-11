@@ -31,6 +31,8 @@ class PluggyTransactionSource @Inject constructor(
         ConnectionTestResult.Failure(e.error)
     }
 
+    override suspend fun createConnectToken(credentials: PluggyCredentials): String = client.connectToken(credentials)
+
     override suspend fun fetchCategories(credentials: PluggyCredentials): List<SourceCategory> =
         client.allCategories(credentials).map {
             SourceCategory(

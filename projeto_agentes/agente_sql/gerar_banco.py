@@ -10,6 +10,7 @@ a Pluggy recriou com outro id); a category_override, que é do usuário, é mant
 """
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 import urllib.error
@@ -374,6 +375,19 @@ def linha_fatura(f, conta_id):
             centavos(sum(encargos)) if encargos else None, f.get("totalAmountCurrencyCode") or "BRL")
 
 
+# Posto de combustível pago por PIX às vezes vem como Supermercado ("PIX ENVIADO ... COMERCIO DE COMB"). A mesma
+# regra existe no PrismaAPP (CategoryFixes.kt), para o app e os agentes mostrarem o mesmo valor por categoria.
+POSTO = re.compile(r"\bCOMB(USTIVE(IS|L))?\b|\bAUTO\s*POSTO\b|\bPOSTO\s+DE\s+(GASOLINA|COMBUST)", re.IGNORECASE)
+CATEGORIA_POSTO = ("19050001", "Gas stations")
+
+
+def categoria_corrigida(t, tipo, *textos):
+    cat_id, nome = t.get("categoryId"), t.get("category")
+    if tipo != "DEBIT" or (cat_id or "").startswith("1905") or not any(x and POSTO.search(x) for x in textos):
+        return cat_id, nome
+    return CATEGORIA_POSTO
+
+
 def linha_transacao(t, conta_id, chaves_usadas):
     # Sinal pelo campo type: DEBIT = saída (negativo), CREDIT = entrada (positivo). No cartão o sinal
     # de amount vem invertido, por isso não dá para usar o sinal da API.
@@ -387,6 +401,8 @@ def linha_transacao(t, conta_id, chaves_usadas):
     cartao = t.get("creditCardMetadata") or {}
     pagamento = t.get("paymentData") or {}
     contraparte = (pagamento.get("receiver") if tipo == "DEBIT" else pagamento.get("payer")) or {}
+    cat_id, cat_nome = categoria_corrigida(t, tipo, descricao, t.get("descriptionRaw"), loja.get("name"),
+                                           loja.get("businessName"))
     # chave estável: o providerId do banco, ou um hash de conta + data + valor + descrição. Repetições
     # (duas compras iguais no mesmo dia) ganham #2, #3...
     base = t.get("providerId") or hashlib.sha1(f"{conta_id}|{data}|{valor}|{descricao.upper()}".encode()).hexdigest()
@@ -395,11 +411,11 @@ def linha_transacao(t, conta_id, chaves_usadas):
         n += 1
         chave = f"{base}#{n}"
     chaves_usadas.add(chave)
-    return (t["id"], conta_id, cartao.get("billId"), t.get("categoryId"), chave, t.get("providerId"), data,
+    return (t["id"], conta_id, cartao.get("billId"), cat_id, chave, t.get("providerId"), data,
             t["date"], data_simples(cartao.get("purchaseDate")), descricao, t.get("descriptionRaw"), valor,
             centavos(t["amount"]), centavos(cartao.get("totalAmount")), t.get("currencyCode") or "BRL", tipo,
             (t.get("status") or "POSTED").upper(), t.get("operationType"), pagamento.get("paymentMethod"),
-            contraparte.get("name"), t.get("category"), loja.get("name") or loja.get("businessName"),
+            contraparte.get("name"), cat_nome, loja.get("name") or loja.get("businessName"),
             loja.get("cnpj"), loja.get("category"), cartao.get("payeeMCC"), cartao.get("installmentNumber"),
             cartao.get("totalInstallments"), t.get("updatedAt"), json.dumps(t, ensure_ascii=False))
 

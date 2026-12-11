@@ -14,6 +14,7 @@ Faz o mesmo que o prisma.sh do Linux.
   .\prisma.ps1 testes       roda os testes
   .\prisma.ps1 sql "pergunta"                   agente-sql (inclui saldo, fatura e limite)
   .\prisma.ps1 app [parar]  assistente do PrismaAPP (porta 8010), com o mesmo .env
+  .\prisma.ps1 ponte        chat do PrismaAPP falando com o orquestrador (porta 8012)
   .\prisma.ps1 especialista perguntar "pergunta" [--com-dados]
   .\prisma.ps1 consultas perguntar "pergunta"
   .\prisma.ps1 indicadores juros
@@ -39,6 +40,7 @@ $PastaApp = Join-Path (Split-Path $Raiz -Parent) "PrismaAPP"
 $PastaSql = Join-Path $Raiz "agente_sql"
 $Agentes = [ordered]@{ indicadores = 8004; especialista = 8002; consultas = 8006 }   # Indicadores antes do Especialista
 $PortaApp = 8010
+$PortaPonte = 8012
 $Oculto = @{}
 if ($NoWindows) { $Oculto = @{ WindowStyle = "Hidden" } }   # sem janela extra para cada agente
 $SemBom = New-Object System.Text.UTF8Encoding $false        # .env sem BOM (o Python e o Linux leem igual)
@@ -259,6 +261,48 @@ function App($acao) {
     Write-Host "No local.properties do app: assistant.token=<APP_TOKENS do .env> e assistant.url=http\://127.0.0.1\:$PortaApp/"
 }
 
+function Ponte {
+    if (-not (Valor-Env "GOOGLE_API_KEY")) { Vermelho "Coloque a GOOGLE_API_KEY no .env antes."; return }
+    $token = (Valor-Env "APP_TOKENS").Split(",")[0].Trim()
+    if ($token.Length -lt 24) {
+        $novo = & $Py -c "import secrets; print(secrets.token_urlsafe(32))"
+        Definir-Env "APP_TOKENS" $novo.Trim()
+        Amarelo "Gerei um APP_TOKENS novo no .env. Use o MESMO valor em assistant.token no local.properties do app."
+    }
+    # Agentes sempre abertos: o Indicadores e o Especialista sobem uma vez (por HTTP) e ficam carregados, em vez
+    # de abrir a cada pergunta (o Especialista leva ~20 s só para carregar a base de conhecimento).
+    # O Especialista lê o banco que o app manda para a ponte, o mesmo que o agente-sql passa a usar.
+    # (O agente-sql não tem modo HTTP: continua abrindo por stdio, mas é leve.)
+    $dadosDir = $env:PRISMA_DIR
+    if (-not $dadosDir) { $dadosDir = Join-Path $HOME ".prisma" }
+    $bancoDoApp = Join-Path (Join-Path $dadosDir "app") "prisma_do_app.db"
+    $bancoAntes = $env:PRISMA_APP_DB
+    $env:PRISMA_APP_DB = $bancoDoApp
+    $env:INDICADORES_URL = "http://127.0.0.1:$($Agentes['indicadores'])"   # o Especialista consulta o Indicadores
+    Write-Host "Subindo o Indicadores e o Especialista (a primeira vez demora)..."
+    Subir "indicadores"
+    Descer "especialista" | Out-Null          # reinicia para ler o banco do app (e pegar código novo)
+    Subir "especialista"
+    if ($bancoAntes) { $env:PRISMA_APP_DB = $bancoAntes } else { Remove-Item Env:PRISMA_APP_DB -ErrorAction SilentlyContinue }
+    if (Saudavel "indicadores") { $env:INDICADORES_URL = "http://127.0.0.1:$($Agentes['indicadores'])" }
+    else { Remove-Item Env:INDICADORES_URL -ErrorAction SilentlyContinue }
+    if (Saudavel "especialista") { $env:ESPECIALISTA_URL = "http://127.0.0.1:$($Agentes['especialista'])" }
+    else { Remove-Item Env:ESPECIALISTA_URL -ErrorAction SilentlyContinue }
+    $adb = ""
+    if ($env:LOCALAPPDATA) { $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe" }
+    if (-not $adb -or -not (Test-Path $adb)) { $c = Get-Command adb -ErrorAction SilentlyContinue; if ($c) { $adb = $c.Source } else { $adb = "" } }
+    if ($adb) {
+        # Sem aparelho conectado o adb escreve no stderr; com ErrorActionPreference=Stop isso pararia o script.
+        try { & $adb reverse "tcp:$PortaPonte" "tcp:$PortaPonte" 2>$null | Out-Null; $okAdb = ($LASTEXITCODE -eq 0) } catch { $okAdb = $false }
+        if ($okAdb) { Verde "adb reverse tcp:$PortaPonte feito: o celular no cabo já alcança a ponte." }
+        else { Write-Host "Nenhum aparelho no adb agora. No emulador use assistant.url=http\://10.0.2.2\:$PortaPonte/" }
+    }
+    Write-Host "No local.properties do app: assistant.mode=agentes, assistant.url=http\://127.0.0.1\:$PortaPonte/ e assistant.token=<APP_TOKENS do .env>"
+    Write-Host "Sem cabo (Tailscale): tailscale serve --bg $PortaPonte  e use a URL https://<seu-pc>.<tailnet>.ts.net/"
+    Write-Host "Ctrl+C para parar."
+    & $Py -m ponte_app --port $PortaPonte
+}
+
 function Sql($pergunta) {
     if (-not $pergunta) { Vermelho 'Uso: .\prisma.ps1 sql "quanto gastei com mercado em outubro?"'; return }
     $codigo = @"
@@ -295,6 +339,7 @@ switch ($Comando) {
     "testes"    { Preparar; $env:INDICADORES_URL = ""; & $Py -m pytest }
     "sql"       { Preparar; Sql ($Resto -join " ") }
     "app"       { Preparar; if ($Resto.Count -gt 0) { App $Resto[0] } else { App "" } }
+    "ponte"     { Preparar; Ponte }
     { $_ -in @("especialista", "indicadores", "consultas") } {
         Preparar
         if (Saudavel "indicadores") { $env:INDICADORES_URL = "http://127.0.0.1:$($Agentes['indicadores'])" }
@@ -308,5 +353,5 @@ switch ($Comando) {
         if (Saudavel "especialista") { $env:ESPECIALISTA_URL = "http://127.0.0.1:$($Agentes['especialista'])" }
         & $Py -m orquestrador @Resto
     }
-    default { Get-Content -Path $PSCommandPath -TotalCount 24 | Select-Object -Skip 1 | ForEach-Object { $_ -replace "^\s{0,2}", "" } }
+    default { Get-Content -Path $PSCommandPath -TotalCount 25 | Select-Object -Skip 1 | ForEach-Object { $_ -replace "^\s{0,2}", "" } }
 }

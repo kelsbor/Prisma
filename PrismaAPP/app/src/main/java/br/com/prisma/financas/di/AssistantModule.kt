@@ -1,6 +1,8 @@
 package br.com.prisma.financas.di
 
 import br.com.prisma.financas.BuildConfig
+import br.com.prisma.financas.assistant.AgentDataSync
+import br.com.prisma.financas.assistant.AppDatabaseUploader
 import br.com.prisma.financas.assistant.AssistantApi
 import br.com.prisma.financas.assistant.AssistantConfig
 import br.com.prisma.financas.assistant.AssistantLimits
@@ -27,7 +29,7 @@ object AssistantModule {
     @Provides
     @Singleton
     fun provideAssistantConfig(): AssistantConfig =
-        AssistantConfig(url = BuildConfig.ASSISTANT_URL, token = BuildConfig.ASSISTANT_TOKEN)
+        AssistantConfig(url = BuildConfig.ASSISTANT_URL, token = BuildConfig.ASSISTANT_TOKEN, mode = BuildConfig.ASSISTANT_MODE)
 
     @Provides
     @Singleton
@@ -35,14 +37,15 @@ object AssistantModule {
 
     /**
      * Cliente próprio do assistente: token só neste cliente (nunca vai para a Pluggy),
-     * sem log, e com tempo maior porque o modelo pode demorar.
+     * sem log, e com tempo maior porque o modelo pode demorar. No modo agentes o orquestrador chama vários
+     * agentes e espera o Gemini quando ele está ocupado: até 3 min.
      */
     @Provides
     @Singleton
     fun provideAssistantApi(base: OkHttpClient, config: AssistantConfig): AssistantApi {
         val client = base.newBuilder()
-            .readTimeout(60, TimeUnit.SECONDS)
-            .callTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(if (config.usesAgents) 180L else 60L, TimeUnit.SECONDS)
+            .callTimeout(if (config.usesAgents) 190L else 90L, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer ${config.token}").build())
             }
@@ -63,4 +66,7 @@ object AssistantModule {
 abstract class AssistantBindings {
     @Binds
     abstract fun bindQueryRunner(impl: SqliteReadOnlyRunner): QueryRunner
+
+    @Binds
+    abstract fun bindAgentDataSync(impl: AppDatabaseUploader): AgentDataSync
 }

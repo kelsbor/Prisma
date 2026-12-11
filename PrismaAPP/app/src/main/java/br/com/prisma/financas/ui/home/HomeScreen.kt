@@ -1,5 +1,7 @@
 package br.com.prisma.financas.ui.home
 
+import br.com.prisma.financas.ui.components.ValuesVisibilityButton
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +76,7 @@ fun HomeScreen(
         TopAppBar(
             title = { Text("Prisma Finanças") },
             actions = {
+                ValuesVisibilityButton()
                 if (running) {
                     CircularProgressIndicator(Modifier.padding(end = 16.dp).size(22.dp), strokeWidth = 2.dp)
                 } else {

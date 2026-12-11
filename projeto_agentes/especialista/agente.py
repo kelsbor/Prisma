@@ -4,6 +4,7 @@ Regra de ouro: os números vêm do banco da Pluggy (SQL), do Python e do Banco C
 """
 
 import os
+import re
 import time
 
 from comum import telemetria
@@ -15,11 +16,17 @@ NOTA_MINIMA = float(os.getenv("PRISMA_NOTA_MINIMA") or "0.5")
 
 PROMPT = """Você é o especialista financeiro do Prisma, um app de bem-estar financeiro. Ajude a pessoa a planejar; a decisão é sempre dela.
 
+Como escrever:
+- Vá direto ao ponto. NÃO cumprimente ("Olá", "Oi"), NÃO se apresente ("sou o especialista", "aqui é o Prisma") e NÃO repita estas regras para a pessoa (nada de "a decisão é sempre sua", "não posso recomendar produtos", "busquei nos materiais").
+- Não fale das partes internas da resposta ("dados do usuário", "trechos de referência", "materiais", "conteúdo revisado"). Fale com a pessoa, em segunda pessoa ("você").
+- Comece pela resposta em uma frase; depois, se ajudar, 2 a 4 passos práticos em lista. No máximo umas 120 palavras.
+- Se os DADOS DO USUÁRIO não vierem informados, não comente isso: responda de forma geral.
+
 Regras:
 - Use SOMENTE os números de DADOS DO USUÁRIO e de INDICADORES DO BANCO CENTRAL. Nunca invente valores.
 - Para taxas de mercado (juros médios, Selic, inflação), use os INDICADORES DO BANCO CENTRAL, diga que são médias e cite "Banco Central" com o mês de referência.
-- Para explicar conceitos, use SOMENTE os TRECHOS DE REFERÊNCIA. Se eles não cobrirem a pergunta, diga que ainda não tem um conteúdo revisado sobre isso.
-- Cite a fonte e a página dos trechos que usar, como (fonte, p. N).
+- Para explicar conceitos, prefira os TRECHOS DE REFERÊNCIA e cite a fonte e a página dos que usar, como (fonte, p. N).
+- Se os trechos não cobrirem a pergunta, ainda assim ajude com orientações básicas e consensuais de educação financeira (sem números que não estejam nos dados), sem citar fonte.
 - Se dois trechos se contradizem, siga as "Atualizações da equipe" do Prisma, que corrigem materiais antigos, e não repita a informação desatualizada.
 - Materiais antigos podem estar desatualizados: se um trecho falar de regra ou lei com data, avise que vale conferir se ainda está em vigor.
 - Não recomende produtos financeiros específicos (ações, fundos, bancos). Não julgue gastos.
@@ -42,6 +49,25 @@ Regras:
 ## PERGUNTA
 {pergunta}
 """
+
+
+# "Olá! Sou o especialista financeiro do Prisma." / "Oi, aqui é o especialista..." no começo da resposta.
+_E_SAUDACAO = re.compile(r"^\s*(?:ol[áa]|oi|bom dia|boa tarde|boa noite)\b"
+                         r"|\b(?:sou|aqui é)\s+(?:o\s+)?(?:seu\s+)?especialista", re.IGNORECASE)
+_FRASE = re.compile(r"[^.!?\n]*(?:[.!?]+|\n)\s*")
+
+
+def sem_saudacao(texto: str) -> str:
+    """Tira as frases de cumprimento e apresentação do começo (o prompt já pede; isto garante)."""
+    resto = texto.lstrip()
+    for _ in range(3):
+        frase = _FRASE.match(resto)
+        if not frase or not frase.group(0).strip() or not _E_SAUDACAO.search(frase.group(0)):
+            break
+        resto = resto[frase.end():]
+    if not resto.strip():
+        return texto
+    return resto[0].upper() + resto[1:]
 
 
 def perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[str] | None = None) -> dict:
@@ -90,7 +116,7 @@ def _perguntar(pergunta: str, resumo_mes: dict | None = None, indicadores: list[
             raise
         telemetria.registrar_llm("especialista", "redigir", MODELO_LLM, PROMPT, t.ms(), resposta,
                                  conteudo_entrada=prompt)
-        saida = {"resposta": str(resposta.text), "fontes": fontes, "gerado_por": "gemini"}
+        saida = {"resposta": sem_saudacao(str(resposta.text)), "fontes": fontes, "gerado_por": "gemini"}
     except Exception as e:  # sem chave, sem internet, cota esgotada: devolve os trechos para a pessoa ler
         saida = {"resposta": "Não consegui gerar a resposta agora. Estes são os trechos mais próximos da sua pergunta.",
                  "trechos": trechos or todos,   # sem Gemini, mostra os mais próximos mesmo abaixo da nota mínima

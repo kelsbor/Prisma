@@ -4,6 +4,7 @@ import br.com.prisma.financas.core.money.BrlFormatter
 import br.com.prisma.financas.core.money.Money
 import br.com.prisma.financas.core.time.BrazilTime
 import br.com.prisma.financas.domain.model.ItemHealth
+import br.com.prisma.financas.ui.components.ValuesVisibility
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -22,7 +23,9 @@ private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMMM 'de' yyyy", PT_BR)
 private val MONTH_SHORT = DateTimeFormatter.ofPattern("MMM", PT_BR)
 private val MONTH_NAME = DateTimeFormatter.ofPattern("MMMM", PT_BR)
 
-fun Money.brl(showPlus: Boolean = false): String = BrlFormatter.format(this, showPlus)
+/** Valor em reais; vira "R$ ••••" quando o olho está fechado (lido na composição: a tela atualiza ao trocar). */
+fun Money.brl(showPlus: Boolean = false): String =
+    if (ValuesVisibility.hidden) ValuesVisibility.MASK else BrlFormatter.format(this, showPlus)
 
 fun Instant.formatDateTime(): String = DATE_TIME.format(atZone(BrazilTime.ZONE))
 fun Instant.formatShortDateTime(): String = SHORT_DATE_TIME.format(atZone(BrazilTime.ZONE))

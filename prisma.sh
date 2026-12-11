@@ -20,6 +20,7 @@
 #   ./prisma.sh orquestrador avaliar-ponta-a-ponta --banco-mock amplia o conjunto para 25 casos
 #   ./prisma.sh orquestrador custos [--dias 7]     latência, tokens e custo do Gemini (telemetria)
 #   ./prisma.sh app [parar] assistente do PrismaAPP (porta 8010), com o mesmo .env
+#   ./prisma.sh ponte       chat do PrismaAPP falando com o orquestrador (porta 8012)
 #   ./prisma.sh testes      roda os testes
 #   ./prisma.sh liberar     derruba agentes do Prisma que ocupam as portas (ex.: de outra pasta)
 #
@@ -403,6 +404,18 @@ case "${1:-iniciar}" in
   indexar)   preparar; "$PY" -m especialista indexar ;;
   testes)    preparar; INDICADORES_URL="" "$PY" -m pytest ;;
   app)       preparar; app_servidor "${2:-}" ;;
+  ponte)
+    preparar >/dev/null
+    [[ -n "$(valor_env GOOGLE_API_KEY)" ]] || { vermelho "Coloque a GOOGLE_API_KEY no .env antes."; exit 1; }
+    if [[ "$(valor_env APP_TOKENS | cut -d, -f1 | tr -d ' ' | wc -c)" -lt 25 ]]; then
+      definir_env APP_TOKENS "$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')"
+      amarelo "Gerei um APP_TOKENS novo no .env. Use o MESMO valor em assistant.token no local.properties do app."
+    fi
+    saudavel indicadores || unset INDICADORES_URL
+    saudavel especialista && export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
+    command -v adb >/dev/null && adb reverse tcp:8012 tcp:8012 >/dev/null 2>&1 && verde "adb reverse tcp:8012 feito."
+    echo "No local.properties do app: assistant.mode=agentes, assistant.url=http\://127.0.0.1\:8012/ e assistant.token=<APP_TOKENS do .env>"
+    "$PY" -m ponte_app --port 8012 ;;
   pluggy)    preparar; agente_sql_pluggy ;;
   demo)      preparar; "$PY" -m demo ;;
   sql)       preparar; agente_sql_perguntar "${2:-}" ;;
@@ -417,6 +430,6 @@ case "${1:-iniciar}" in
     saudavel indicadores || unset INDICADORES_URL       # sem os serviços no ar, o orquestrador abre os agentes por stdio
     saudavel especialista && export ESPECIALISTA_URL="http://127.0.0.1:${PORTA_ESPECIALISTA}"
     shift; "$PY" -m orquestrador "$@" ;;
-  ajuda|help|-h|--help) sed -n '2,25p' "$ESTE" | sed 's/^# \{0,1\}//' ;;
-  *)         sed -n '2,25p' "$ESTE" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  ajuda|help|-h|--help) sed -n '2,26p' "$ESTE" | sed 's/^# \{0,1\}//' ;;
+  *)         sed -n '2,26p' "$ESTE" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

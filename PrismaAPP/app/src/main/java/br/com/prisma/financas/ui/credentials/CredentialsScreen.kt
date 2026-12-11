@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -79,6 +80,14 @@ fun CredentialsScreen(
 
     LaunchedEffect(state.saved) { if (state.saved) onSaved() }
 
+    (state.connect as? ConnectState.Open)?.let { open ->
+        PluggyConnectDialog(
+            connectToken = open.connectToken,
+            onSuccess = viewModel::onConnectSuccess,
+            onClose = viewModel::onConnectClosed,
+        )
+    }
+
     // Leva o usuário até o resultado do teste.
     val testFinished = state.test is TestState.Done || state.test is TestState.Failed
     LaunchedEffect(state.test) { if (testFinished) scrollState.animateScrollTo(scrollState.maxValue) }
@@ -86,7 +95,16 @@ fun CredentialsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (state.isOnboarding) "Conectar Pluggy" else "Credenciais e conexões") },
+                title = {
+                    Text(
+                        when {
+                            state.embeddedApp && state.isOnboarding -> "Conectar seus bancos"
+                            state.embeddedApp -> "Conexões"
+                            state.isOnboarding -> "Conectar Pluggy"
+                            else -> "Credenciais e conexões"
+                        },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar") }
                 },
@@ -97,7 +115,12 @@ fun CredentialsScreen(
                 },
             )
         },
-        bottomBar = { BottomActions(state, viewModel::testConnection, viewModel::save) },
+        bottomBar = {
+            // Com a aplicação embutida, sem conexões não há o que testar: o único passo é o login no Meu Pluggy.
+            if (!state.embeddedApp || state.itemIds.any { it.isNotBlank() }) {
+                BottomActions(state, viewModel::testConnection, viewModel::save)
+            }
+        },
     ) { padding ->
         if (state.loading) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -110,13 +133,18 @@ fun CredentialsScreen(
                 .verticalScroll(scrollState),
         ) {
             Text(
-                "Cole os dados da sua aplicação no Dashboard da Pluggy. Vamos testar a conexão antes de salvar.",
+                if (state.embeddedApp) {
+                    "Entre com a sua conta Meu Pluggy e autorize os bancos. Os dados ficam só neste aparelho."
+                } else {
+                    "Cole os dados da sua aplicação no Dashboard da Pluggy. Vamos testar a conexão antes de salvar."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(12.dp))
 
+            if (!state.embeddedApp) {
             SectionHeader("Aplicação")
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -137,15 +165,63 @@ fun CredentialsScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            SectionHeader("Conexões (itemId)")
+            }
+            SectionHeader(if (state.embeddedApp) "Bancos conectados" else "Conexões (itemId)")
             Text(
-                "Até 5. Encontre em Demo → Connected Items no Dashboard.",
+                if (state.embeddedApp) {
+                    "Até 5 conexões. Cada login no Meu Pluggy traz os bancos que você autorizar."
+                } else {
+                    "Até 5. Conecte pelo login do Meu Pluggy (o ID volta sozinho) ou cole o itemId do Dashboard (Demo → Connected Items)."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(8.dp))
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val connecting = state.connect == ConnectState.Loading
+                val enabled = !connecting && state.test !is TestState.Running
+                val label: @Composable () -> Unit = {
+                    if (connecting) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            connecting -> "Abrindo a Pluggy…"
+                            state.embeddedApp -> "Entrar com o Meu Pluggy"
+                            else -> "Conectar banco pelo Meu Pluggy"
+                        },
+                    )
+                }
+                if (state.embeddedApp) {
+                    Button(onClick = viewModel::startConnect, enabled = enabled, modifier = Modifier.fillMaxWidth().height(52.dp)) { label() }
+                } else {
+                    OutlinedButton(onClick = viewModel::startConnect, enabled = enabled, modifier = Modifier.fillMaxWidth()) { label() }
+                }
+                state.connectMessage?.let { WarningBanner(it) }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (state.embeddedApp) {
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    state.itemIds.forEachIndexed { index, id ->
+                        if (id.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Conexão ${index + 1} · ${id.take(8)}…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(onClick = { viewModel.removeItem(index) }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Remover conexão ${index + 1}")
+                                }
+                            }
+                        }
+                    }
+                }
+            } else Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.itemIds.forEachIndexed { index, id ->
                     val error = state.validation.itemErrors[index]
                     OutlinedTextField(

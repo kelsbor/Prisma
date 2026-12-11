@@ -64,6 +64,7 @@ class AssistantViewModel @Inject constructor(
 
     fun clear() {
         history.clear()
+        orchestrator.newConversation()
         _state.update { AssistantUiState(input = it.input) }
     }
 

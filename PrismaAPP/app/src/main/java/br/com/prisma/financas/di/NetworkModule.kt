@@ -2,6 +2,7 @@ package br.com.prisma.financas.di
 
 import br.com.prisma.financas.BuildConfig
 import br.com.prisma.financas.core.time.Clock
+import br.com.prisma.financas.data.remote.EmbeddedPluggyApp
 import br.com.prisma.financas.data.remote.PluggyApi
 import br.com.prisma.financas.data.remote.PluggyJson
 import br.com.prisma.financas.data.source.PluggyTransactionSource
@@ -42,6 +43,10 @@ object NetworkModule {
             )
         }
         .build()
+
+    @Provides
+    @Singleton
+    fun provideEmbeddedPluggyApp(): EmbeddedPluggyApp = EmbeddedPluggyApp.fromBuildConfig
 
     @Provides
     @Singleton

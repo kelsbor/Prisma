@@ -40,15 +40,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import br.com.prisma.financas.data.remote.EmbeddedPluggyApp
 
 private data class Step(val title: String, val text: String)
+
+/** Com a aplicação Pluggy embutida no app, a pessoa só precisa do Meu Pluggy. */
+private val EMBEDDED_STEPS = listOf(
+    Step("Crie sua conta no Meu Pluggy", "Acesse meu.pluggy.ai, crie a conta e conecte seus bancos."),
+    Step("Entre com o Meu Pluggy", "No app, toque em \"Entrar com o Meu Pluggy\", faça login e autorize. Pronto: os bancos aparecem sozinhos."),
+)
 
 private val STEPS = listOf(
     Step("Crie sua conta no Meu Pluggy", "Acesse meu.pluggy.ai, crie a conta e conecte seus bancos."),
     Step("Crie uma conta no Dashboard da Pluggy", "Em dashboard.pluggy.ai. É o painel para desenvolvedores, gratuito para uso pessoal."),
     Step("Crie a aplicação", "No Dashboard, adicione o conector MeuPluggy e crie uma aplicação de desenvolvimento. Ela mostra o Client ID e o Client Secret."),
-    Step("Autorize seus bancos", "Abra a aplicação Demo e autorize sua conta Meu Pluggy (uma vez para cada banco)."),
-    Step("Copie o itemId", "Ainda na Demo, em Connected Items, toque em cada conexão e copie o id. São até 5 conexões."),
+    Step("Cole o Client ID e o Client Secret", "Na próxima tela, cole os dois valores da sua aplicação."),
+    Step("Entre com o Meu Pluggy", "Toque em \"Conectar banco pelo Meu Pluggy\", faça login e autorize. A conexão volta sozinha para o app (até 5)."),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +66,7 @@ fun GuideScreen(
     onContinue: () -> Unit,
 ) {
     val context = LocalContext.current
+    val embedded = EmbeddedPluggyApp.fromBuildConfig.isConfigured
     fun open(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -78,7 +86,7 @@ fun GuideScreen(
             if (showContinue) {
                 Column(Modifier.navigationBarsPadding().padding(20.dp)) {
                     Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Text("Já tenho minhas credenciais")
+                        Text("Continuar")
                     }
                 }
             }
@@ -92,12 +100,13 @@ fun GuideScreen(
                 .padding(horizontal = 20.dp),
         ) {
             Text(
-                "Você vai precisar de 3 informações: Client ID, Client Secret e o itemId de cada banco.",
+                if (embedded) "Você só precisa de uma conta no Meu Pluggy."
+                else "Você vai precisar do Client ID e do Client Secret. Depois é só entrar com a sua conta Meu Pluggy.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(20.dp))
-            STEPS.forEachIndexed { i, step -> StepRow(i + 1, step) }
+            (if (embedded) EMBEDDED_STEPS else STEPS).forEachIndexed { i, step -> StepRow(i + 1, step) }
 
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -106,10 +115,12 @@ fun GuideScreen(
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
-                OutlinedButton(onClick = { open("https://dashboard.pluggy.ai") }, modifier = Modifier.weight(1f)) {
-                    Text("Dashboard")
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                if (!embedded) {
+                    OutlinedButton(onClick = { open("https://dashboard.pluggy.ai") }, modifier = Modifier.weight(1f)) {
+                        Text("Dashboard")
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
 

@@ -57,4 +57,13 @@ class PluggyMappersTest {
         assertEquals("acc", t.accountId)
         assertNull(t.updatedAt)
     }
+
+    @Test fun `pix para posto de combustivel vira Postos de gasolina`() {
+        val t = PluggyMappers.transaction(dto("""{"id":"9","date":"2026-12-02T15:00:00.000Z","description":"PIX ENVIADO   COLUMBUS COMERCIO DE COMB","amount":-75.23,"type":"DEBIT","categoryId":"10000000","category":"Groceries"}"""), "acc")
+        assertEquals("19050001", t.pluggyCategoryId)
+        val mercado = PluggyMappers.transaction(dto("""{"id":"10","date":"2026-12-02T15:00:00.000Z","description":"Mercado Bom","amount":-30,"type":"DEBIT","categoryId":"10000000","category":"Groceries"}"""), "acc")
+        assertEquals("10000000", mercado.pluggyCategoryId)
+        val estorno = PluggyMappers.transaction(dto("""{"id":"11","date":"2026-12-02T15:00:00.000Z","description":"AUTO POSTO X","amount":10,"type":"CREDIT","categoryId":"10000000"}"""), "acc")
+        assertEquals("10000000", estorno.pluggyCategoryId)
+    }
 }

@@ -4,6 +4,8 @@ import br.com.prisma.financas.data.remote.dto.AccountsResponse
 import br.com.prisma.financas.data.remote.dto.AuthRequest
 import br.com.prisma.financas.data.remote.dto.AuthResponse
 import br.com.prisma.financas.data.remote.dto.CategoriesResponse
+import br.com.prisma.financas.data.remote.dto.ConnectTokenRequest
+import br.com.prisma.financas.data.remote.dto.ConnectTokenResponse
 import br.com.prisma.financas.data.remote.dto.ItemDto
 import br.com.prisma.financas.data.remote.dto.TransactionsPage
 import kotlinx.serialization.json.Json
@@ -18,6 +20,9 @@ import retrofit2.http.Query
 interface PluggyApi {
     @POST("auth")
     suspend fun auth(@Body body: AuthRequest): AuthResponse
+
+    @POST("connect_token")
+    suspend fun connectToken(@Header(API_KEY_HEADER) apiKey: String, @Body body: ConnectTokenRequest): ConnectTokenResponse
 
     @GET("items/{id}")
     suspend fun item(@Header(API_KEY_HEADER) apiKey: String, @Path("id") itemId: String): ItemDto

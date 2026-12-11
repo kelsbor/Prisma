@@ -54,6 +54,29 @@ class SummaryCalculatorTest {
         assertEquals(listOf(1_000L, 0L, 2_000L), series.map { it.expense.cents })
     }
 
+    @Test fun `grafico continua mostrando os meses mais novos ao selecionar um anterior`() {
+        val atual = YearMonth.of(2026, 12)
+        assertEquals(atual, SummaryCalculator.evolutionEnd(YearMonth.of(2026, 9), atual, 6))   // dá para voltar a dezembro
+        assertEquals(atual, SummaryCalculator.evolutionEnd(YearMonth.of(2026, 7), atual, 6))   // ainda na janela
+        assertEquals(YearMonth.of(2026, 9), SummaryCalculator.evolutionEnd(YearMonth.of(2026, 6), atual, 6))
+        assertEquals(atual, SummaryCalculator.evolutionEnd(YearMonth.of(2026, 10), atual, 6))
+    }
+
+    @Test fun `transacoes de cada categoria batem com o total`() {
+        val txs = listOf(
+            tx("2026-11-02", -6_000, Cat.MERCADO),
+            tx("2026-11-05", -1_000, Cat.MERCADO, card = true),
+            tx("2026-11-06", 500, Cat.MERCADO, card = true),          // estorno: entra e abate
+            tx("2026-11-03", -15_000, Cat.FATURA),                    // transferência: fora
+            tx("2026-11-03", 50_000, Cat.RENDA),                      // entrada: fora
+        )
+        val porCategoria = SummaryCalculator.transactionsByCategory(txs)
+        assertEquals(setOf(Cat.MERCADO), porCategoria.keys)
+        val mercado = porCategoria.getValue(Cat.MERCADO)
+        assertEquals(listOf("2026-11-06", "2026-11-05", "2026-11-02"), mercado.map { it.date.toString() })
+        assertEquals(SummaryCalculator.byCategory(txs).single().amount.cents, mercado.sumOf { it.expenseCents })
+    }
+
     @Test fun `comparacao com o mesmo periodo do mes anterior`() {
         val txs = listOf(
             tx("2026-10-03", -10_000),

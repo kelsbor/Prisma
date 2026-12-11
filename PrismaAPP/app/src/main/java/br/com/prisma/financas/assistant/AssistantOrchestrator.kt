@@ -10,11 +10,21 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 import java.io.IOException
+import java.util.UUID
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
-data class AssistantConfig(val url: String, val token: String) {
+/**
+ * [mode] "agentes": o chat fala com o orquestrador do PC (ponte_app), que chama o agente-sql, o Especialista
+ * e o Indicadores com os dados de lá. Vazio: assistente do app (gera o SQL e roda no banco deste aparelho).
+ */
+data class AssistantConfig(val url: String, val token: String, val mode: String = "") {
     val isConfigured: Boolean get() = url.isNotBlank() && token.isNotBlank()
+    val usesAgents: Boolean get() = mode.trim().equals(MODE_AGENTS, ignoreCase = true)
+
+    companion object {
+        const val MODE_AGENTS = "agentes"
+    }
 }
 
 enum class ReplyKind { ANSWER, DONT_KNOW, OUT_OF_SCOPE, BLOCKED, LIMIT, ERROR }
@@ -40,8 +50,17 @@ class AssistantOrchestrator @Inject constructor(
     private val config: AssistantConfig,
     private val clock: Clock,
     private val limits: AssistantLimits,
+    private val dataSync: AgentDataSync = AgentDataSync.NONE,
 ) {
     val isConfigured: Boolean get() = config.isConfigured
+
+    /** Id da conversa no orquestrador (modo agentes): o histórico fica lá, por conversa. */
+    private var conversationId = newConversationId()
+
+    /** "Limpar conversa": o orquestrador passa a ver uma conversa nova, sem o histórico anterior. */
+    fun newConversation() {
+        conversationId = newConversationId()
+    }
 
     suspend fun ask(question: String, history: List<Turno>): AssistantReply {
         if (!config.isConfigured) return AssistantReply(ReplyKind.ERROR, NOT_CONFIGURED)
@@ -50,6 +69,7 @@ class AssistantOrchestrator @Inject constructor(
         val hoje = BrazilTime.today(clock).toString()
 
         return try {
+            if (config.usesAgents) return askAgents(pergunta)
             val contexto = runner.context()
             val known = runner.knownObjects()
             var request = GerarSqlRequest(pergunta = pergunta, hoje = hoje, historico = history.takeLast(3), contexto = contexto)
@@ -107,6 +127,19 @@ class AssistantOrchestrator @Inject constructor(
         }
     }
 
+    /** Modo agentes: o orquestrador já tem guardião e memória próprios; aqui só traduzimos a rota. */
+    private suspend fun askAgents(pergunta: String): AssistantReply {
+        dataSync.syncIfNeeded() // os agentes respondem com os mesmos dados deste aparelho
+        val r = api.conversar(ConversarRequest(mensagem = pergunta, conversaId = conversationId))
+        val kind = when (r.rota) {
+            "bloqueado" -> ReplyKind.BLOCKED
+            "fora_do_escopo" -> ReplyKind.OUT_OF_SCOPE
+            "indisponivel", "agentes_indisponiveis" -> ReplyKind.ERROR
+            else -> ReplyKind.ANSWER
+        }
+        return AssistantReply(kind, r.resposta.trim().ifEmpty { UNAVAILABLE })
+    }
+
     private fun httpError(e: HttpException): AssistantReply = when (e.code()) {
         401, 403 -> AssistantReply(ReplyKind.ERROR, UNAUTHORIZED)
         429 -> AssistantReply(ReplyKind.LIMIT, detail(e) ?: RATE_LIMITED)
@@ -129,6 +162,8 @@ class AssistantOrchestrator @Inject constructor(
     }
 
     companion object {
+        private fun newConversationId() = UUID.randomUUID().toString().replace("-", "")
+
         const val MAX_ROWS = 200
         const val MAX_ROWS_TO_MODEL = 50
         const val QUERY_TIMEOUT_MS = 3_000L
