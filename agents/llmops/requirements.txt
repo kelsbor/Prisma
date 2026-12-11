@@ -1,0 +1,2 @@
+# Só para o job de gráficos do GitHub Actions e para `llmops grafico` local (não vai ao requirements.txt do produto).
+matplotlib>=3.8
