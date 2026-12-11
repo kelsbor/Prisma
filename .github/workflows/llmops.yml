@@ -1,7 +1,7 @@
 # Portão de qualidade de LLMOps do Prisma (v2: níveis, portão, histórico e gráfico).
 #
-#  offline         roda em todo push e PR (inclusive de fork): pyflakes e testes do portão/histórico/gráfico.
-#                  Sem segredo, sem internet além do pip, sem Gemini.
+#  offline         roda em todo push e PR (inclusive de fork): pyflakes, testes do portão/histórico/gráfico e dos
+#                  benchmarks. Mesmas dependências do testes.yml. Sem segredo, sem Gemini real.
 #  avaliacao-llm   nível 2: Gemini real com a Ana (dados fictícios). SÓ agendado ou manual, nunca em PR (D16).
 #                  Aplica o portão (`llmops/gate.py`): reprova se uma métrica sair do limiar, faltar ou regredir
 #                  contra `llmops/baseline.json`. Falha externa (429, BCB fora) é INCONCLUSIVO: aviso, não bloqueia (D15).
@@ -12,9 +12,7 @@ name: llmops
 on:
   push:
     branches: [main, development_sprint_02, llmops-no-fluxo-de-agentes]
-    paths: ["agents/**", ".github/workflows/llmops.yml"]
-  pull_request:
-    paths: ["agents/**", ".github/workflows/llmops.yml"]
+  pull_request:          # sem filtro de caminho: o check `llmops-portao` precisa existir em todo PR para ser obrigatório
   schedule:
     - cron: "0 9 * * 1"          # segundas, 09:00 UTC
   workflow_dispatch:
@@ -30,18 +28,18 @@ permissions:
 jobs:
   offline:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: agents/llmops/requirements.txt
-      - name: Instalar dependências do portão
+          cache-dependency-path: agents/requirements.txt
+      - name: Instalar dependências (as mesmas do testes.yml)
         run: |
           python -m pip install --upgrade pip
-          pip install -r agents/llmops/requirements.txt pytest pyflakes
+          pip install -r agents/requirements.txt -r agents/llmops/requirements.txt pyflakes
       - name: Verificar o código (pyflakes)
         run: |
           cd agents
@@ -50,6 +48,10 @@ jobs:
         run: |
           cd agents
           python -m pytest -q llmops
+      - name: Testes dos benchmarks e da telemetria (offline, Gemini falso)
+        run: |
+          cd agents
+          python -m pytest -q tests/test_avaliacao_ponta_a_ponta.py tests/test_mlops.py tests/test_orquestrador.py
 
   avaliacao-llm:
     needs: offline
